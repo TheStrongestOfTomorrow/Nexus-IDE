@@ -67,5 +67,10 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
           publish_branch: gh-pages
-          force_orphan: true
-          keep_files: false
+          # GitHub Pages serves HTML with a ~10 minute CDN TTL. If the previous
+          # deploy is still cached when hashed chunks disappear, the old
+          # index.html asks for files that no longer exist and the page stays
+          # blank. Keep old assets so any cached index can still boot; only the
+          # small hashed entry/CSS files accumulate per deploy.
+          force_orphan: false
+          keep_files: true
