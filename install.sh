@@ -7,13 +7,14 @@ set -euo pipefail
 REPO="github:TheStrongestOfTomorrow/Nexus-IDE#main"
 
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  echo "Nexus IDE requires Node.js 18+ and npm. Install them from https://nodejs.org/ and run this command again." >&2
+  echo "Nexus IDE requires Node.js 20.19+ and npm. Install them from https://nodejs.org/ and run this command again." >&2
   exit 1
 fi
 
 node_major="$(node -p "process.versions.node.split('.')[0]")"
-if [ "$node_major" -lt 18 ]; then
-  echo "Nexus IDE requires Node.js 18 or newer (found $(node --version))." >&2
+node_minor="$(node -p "process.versions.node.split('.')[1]")"
+if [ "$node_major" -lt 20 ] || { [ "$node_major" -eq 20 ] && [ "$node_minor" -lt 19 ]; }; then
+  echo "Nexus IDE requires Node.js 20.19 or newer (found $(node --version))." >&2
   exit 1
 fi
 

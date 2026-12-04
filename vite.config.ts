@@ -1,34 +1,64 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {readFileSync} from 'fs';
+import {defineConfig, loadEnv, type Plugin} from 'vite';
+
+const pkg = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf-8'),
+) as {version: string};
+
+/**
+ * Injects the package.json version into index.html and exposes it to the app.
+ * Keeping the version in one place stops the UI from advertising a stale build.
+ */
+function versionPlugin(version: string): Plugin {
+  return {
+    name: 'nexus-version',
+    transformIndexHtml(html) {
+      return html
+        .replaceAll('%APP_VERSION%', version)
+        .replace('</head>', `    <meta name="nexus-version" content="${version}" />\n  </head>`);
+    },
+  };
+}
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
-  const isEmbedMode = process.env.EMBED_MODE === 'true';
+  const isEmbedMode = mode === 'embed' || process.env.EMBED_MODE === 'true';
   
   return {
-    base: env.VITE_BASE_URL || (mode === 'production' ? '/Nexus-IDE/' : '/'),
-    plugins: [react(), tailwindcss()],
+    // Default to the site root: GitHub Pages passes VITE_BASE_URL=/Nexus-IDE/.
+    // Tauri, Capacitor, Docker and Vercel all serve from the root.
+    base: env.VITE_BASE_URL || '/',
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
+    plugins: [react(), tailwindcss(), versionPlugin(pkg.version)],
     build: {
       rollupOptions: {
         output: {
-          entryFileNames: `assets/[name]-[hash]-v437.js`,
-          chunkFileNames: `assets/[name]-[hash]-v437.js`,
-          assetFileNames: `assets/[name]-[hash]-v437.[ext]`,
-          manualChunks(id) {
+          // Library builds must keep a predictable entry filename so the
+          // Pages deploy and embed guide can reference nexus-embed.es.js.
+          entryFileNames: isEmbedMode ? 'nexus-embed.es.js' : `assets/[name]-[hash].js`,
+          chunkFileNames: `assets/[name]-[hash].js`,
+          assetFileNames: `assets/[name]-[hash].[ext]`,
+          // The embed build is consumed as a single <script type="module"> URL,
+          // so it must not depend on sibling chunk files.
+          inlineDynamicImports: isEmbedMode,
+          manualChunks: isEmbedMode ? undefined : (id) => {
             if (id.includes('node_modules')) {
               if (id.includes('monaco-editor')) return 'monaco';
               if (id.includes('three') || id.includes('pixi') || id.includes('mermaid')) return 'graphics';
               if (id.includes('xterm')) return 'terminal';
               return 'vendor';
             }
-          }
+          },
         }
       },
       // Generate web component build for embed mode
       lib: isEmbedMode ? {
-        entry: path.resolve(__dirname, 'src/embed.tsx'),
+        entry: path.resolve(import.meta.dirname, 'src/embed.tsx'),
         name: 'NexusIDE',
         fileName: (format) => `nexus-embed.${format}.js`,
         formats: ['es']
@@ -36,7 +66,7 @@ export default defineConfig(({mode}) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
@@ -54,8 +84,7 @@ export default defineConfig(({mode}) => {
       },
     },
     preview: {
-      // Ensure correct base path for GitHub Pages deployment testing
-      base: '/Nexus-IDE/',
+      base: env.VITE_BASE_URL || '/',
       headers: {
         'Cross-Origin-Embedder-Policy': 'require-corp',
         'Cross-Origin-Opener-Policy': 'same-origin',

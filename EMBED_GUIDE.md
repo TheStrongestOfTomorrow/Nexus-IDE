@@ -2,6 +2,8 @@
 
 Embed Nexus IDE into any web application. The embeddable version provides complete CSS isolation through Shadow DOM and includes a full API for programmatic control.
 
+The embed build is a **single self-contained ES module** (`nexus-embed.es.js`, ~630 kB gzipped). Styles are inlined and injected into the shadow root, so no extra CSS `<link>` is needed.
+
 ## Features
 
 - **Complete CSS Isolation** - Shadow DOM prevents style conflicts
@@ -38,19 +40,19 @@ Embed Nexus IDE into any web application. The embeddable version provides comple
 </script>
 ```
 
-### Option 2: npm
+### Option 3: npm
 
 ```bash
-npm install @TheStrongestOfTomorrow/nexus-ide
+npm install @thestrongestoftomorrow/nexus-ide
 ```
 
 ```javascript
-import { NexusEmbed } from '@TheStrongestOfTomorrow/nexus-ide';
+import { NexusEmbed } from '@thestrongestoftomorrow/nexus-ide';
 ```
 
 > **Note:** Requires GitHub Packages access. Add to your `~/.npmrc`:
 > ```
-> @TheStrongestOfTomorrow:registry=https://npm.pkg.github.com
+> @thestrongestoftomorrow:registry=https://npm.pkg.github.com
 > //npm.pkg.github.com/:_authToken=YOUR_GITHUB_TOKEN
 > ```
 
@@ -60,7 +62,7 @@ import { NexusEmbed } from '@TheStrongestOfTomorrow/nexus-ide';
 
 ```jsx
 import { useRef } from 'react';
-import { NexusEmbed, NexusEmbedAPI } from 'https://nexus-ide.vercel.app/nexus-embed.es.js';
+import { NexusEmbed, type NexusEmbedAPI } from 'https://nexus-ide.vercel.app/nexus-embed.es.js';
 
 function MyBrowserOS() {
   const ideRef = useRef<NexusEmbedAPI>(null);
@@ -205,12 +207,12 @@ The embed build is generated alongside the standard build during deployment:
 npm run build
 
 # Embed build (run separately)
-EMBED_MODE=true npm run build -- --outDir dist-embed
+npm run build:embed
 ```
 
 Files produced:
 - `dist/index.html` - Standard standalone version
-- `dist/nexus-embed.es.js` - ES module for embedding
+- `dist-embed/nexus-embed.es.js` - ES module for embedding
 - `dist/embed-example.html` - Interactive demo
 
 ## Known Limitations & Feature Detection

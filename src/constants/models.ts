@@ -40,7 +40,7 @@ export const AI_PROVIDERS: ProviderInfo[] = [
     website: 'makersuite.google.com',
     color: '#4285F4',
     models: [
-      { id: 'gemini-2.5-pro-preview-06-05', name: 'Gemini 2.5 Pro', description: 'Latest Gemini with advanced reasoning.', costTier: 'premium', tags: ['reasoning', 'multimodal', 'latest'], contextWindow: 1000000 },
+      { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', description: 'Latest Gemini with advanced reasoning.', costTier: 'premium', tags: ['reasoning', 'multimodal', 'latest'], contextWindow: 1000000 },
       { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', description: 'Fast and versatile multimodal model.', costTier: 'standard', tags: ['fast', 'multimodal', 'reasoning'], contextWindow: 1000000 },
       { id: 'gemini-2.0-flash-lite', name: 'Gemini 2.0 Flash Lite', description: 'Lightweight and cost-effective.', costTier: 'budget', tags: ['fast', 'budget'], contextWindow: 1000000 },
       { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro', description: 'Previous generation with long context.', costTier: 'premium', tags: ['reasoning', 'long-context'], contextWindow: 2000000 },
@@ -214,13 +214,13 @@ export const AI_PROVIDERS: ProviderInfo[] = [
 // Quick reference for settings panel
 export const POPULAR_MODELS = {
   coding: ['gpt-4o', 'claude-sonnet-4-20250514', 'codestral-latest', 'deepseek-coder', 'qwen-coder-plus'],
-  reasoning: ['o1-preview', 'claude-opus-4-20250514', 'gemini-2.5-pro-preview-06-05', 'grok-3', 'deepseek-r1'],
+  reasoning: ['o1-preview', 'claude-opus-4-20250514', 'gemini-2.5-pro', 'grok-3', 'deepseek-r1'],
   fast: ['gpt-4o-mini', 'gemini-2.0-flash', 'llama-3.3-70b-versatile', 'claude-3-5-haiku-20241022', 'qwen-turbo'],
   budget: ['gpt-3.5-turbo', 'llama-3.1-8b-instant', 'gemma2-9b-it', 'deepseek-chat', 'mistral-small-latest'],
 };
 
 export const MODEL_PRESETS = [
-  { name: 'Best Quality', models: { openai: 'gpt-4o', gemini: 'gemini-2.5-pro-preview-06-05', anthropic: 'claude-opus-4-20250514', xai: 'grok-3' } },
+  { name: 'Best Quality', models: { openai: 'gpt-4o', gemini: 'gemini-2.5-pro', anthropic: 'claude-opus-4-20250514', xai: 'grok-3' } },
   { name: 'Balanced', models: { openai: 'gpt-4o-mini', gemini: 'gemini-2.0-flash', anthropic: 'claude-sonnet-4-20250514', xai: 'grok-3-fast' } },
   { name: 'Fastest', models: { groq: 'llama-3.1-8b-instant', gemini: 'gemini-2.0-flash-lite', openai: 'gpt-4o-mini', xai: 'grok-3-mini' } },
   { name: 'Budget', models: { groq: 'gemma2-9b-it', deepseek: 'deepseek-chat', together: 'mistralai/Mistral-Small-24B-Instruct-2501', alibaba: 'qwen-turbo' } },

@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "typescript",
+    "unicorn",
+    "oxc"
+  ],
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "no-unused-vars": "off",
+    "no-underscore-dangle": "off",
+    "react/react-in-jsx-scope": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "typescript/no-extraneous-class": "off",
+    "react/set-state-in-effect": "off",
+    "react/immutability": "off",
+    "react/refs": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/static-components": "off",
+    "react/no-unstable-nested-components": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react-hooks/exhaustive-deps": "warn",
+    "no-useless-escape": "warn",
+    "preserve-caught-error": "warn"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "dist-embed/**",
+    "node_modules/**",
+    "public/workbox-sw.js",
+    "public/idb.js"
+  ]
+}

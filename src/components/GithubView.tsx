@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Github, Plus, Download, GitCommit, ExternalLink, Loader2, RefreshCw, Send, Trash2,
   GitBranch, GitPullRequest, CircleDot, ChevronDown, ChevronRight, Check, X,
@@ -112,6 +112,12 @@ export default function GithubView({
   onUpdateFile: _onUpdateFile,
   activeFileId: _activeFileId,
 }: GithubViewProps) {
+
+  // Keep parent callbacks in a ref so effects do not re-run on every App render.
+  const callbacksRef = useRef({ onUserUpdate, onBranchChange, onRepoChange });
+  useEffect(() => {
+    callbacksRef.current = { onUserUpdate, onBranchChange, onRepoChange };
+  });
   // --- Auth ---
   const [token, setToken] = useState<string | null>(localStorage.getItem('nexus_github_token'));
   const [user, setUser] = useState<any>(null);
@@ -214,18 +220,25 @@ export default function GithubView({
     try {
       const userData = await githubService.getUser(token);
       setUser(userData);
-      onUserUpdate(userData);
+      callbacksRef.current.onUserUpdate?.(userData);
       const reposData = await githubService.getRepos(token);
       setRepos(reposData);
-    } catch {
-      setError('Failed to fetch GitHub data');
-      setToken(null);
-      onUserUpdate(null);
-      localStorage.removeItem('nexus_github_token');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        // The token is actually invalid/expired — sign the user out.
+        setError('GitHub token expired. Please reconnect.');
+        setToken(null);
+        callbacksRef.current.onUserUpdate?.(null);
+        localStorage.removeItem('nexus_github_token');
+      } else {
+        // Network hiccups and rate limits should not discard a valid token.
+        setError('Failed to fetch GitHub data. Check your connection and try again.');
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [token, onUserUpdate]);
+  }, [token]);
 
   useEffect(() => {
     if (token) fetchGithubData();
@@ -233,7 +246,9 @@ export default function GithubView({
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'GITHUB_AUTH_SUCCESS') {
+      // Reject tokens posted by unrelated windows/tabs.
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === 'GITHUB_AUTH_SUCCESS' && typeof event.data.token === 'string') {
         const newToken = event.data.token;
         setToken(newToken);
         localStorage.setItem('nexus_github_token', newToken);
@@ -328,14 +343,14 @@ export default function GithubView({
 
   const handleDisconnect = () => {
     setToken(null);
-    onUserUpdate(null);
+    callbacksRef.current.onUserUpdate?.(null);
     localStorage.removeItem('nexus_github_token');
     setSelectedRepo(null);
     setRepos([]);
     setUser(null);
     gitService.clearStagingArea();
-    onBranchChange?.('');
-    onRepoChange?.(null);
+    callbacksRef.current.onBranchChange?.('');
+    callbacksRef.current.onRepoChange?.(null);
   };
 
   // ============================================================
@@ -350,8 +365,8 @@ export default function GithubView({
       const info = await gitService.getRepoInfo(token, owner, repoName);
       setCurrentBranch(info.default_branch);
       setDefaultBranch(info.default_branch);
-      onBranchChange?.(info.default_branch);
-      onRepoChange?.(`${owner}/${repoName}`);
+      callbacksRef.current.onBranchChange?.(info.default_branch);
+      callbacksRef.current.onRepoChange?.(`${owner}/${repoName}`);
       const branchList = await gitService.getBranches(token, owner, repoName);
       setBranches(branchList);
     } catch {
@@ -359,7 +374,7 @@ export default function GithubView({
     } finally {
       setIsLoading(false);
     }
-  }, [token, owner, repoName, onBranchChange, onRepoChange]);
+  }, [token, owner, repoName]);
 
   useEffect(() => {
     if (selectedRepo) loadRepoData();
@@ -566,7 +581,7 @@ export default function GithubView({
       setBranches(branchList);
       if (branchName === currentBranch) {
         setCurrentBranch(defaultBranch);
-        onBranchChange?.(defaultBranch);
+        callbacksRef.current.onBranchChange?.(defaultBranch);
       }
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to delete branch');

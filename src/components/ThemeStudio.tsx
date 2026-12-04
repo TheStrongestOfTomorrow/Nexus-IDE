@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Palette, Save, RotateCcw, Plus, Trash2, Download, Upload } from 'lucide-react';
+import { APP_VERSION } from '../constants/version';
 
 // ─── Color Variable Definitions ──────────────────────────────────────────────
 
@@ -336,7 +337,7 @@ export default function ThemeStudio() {
       name: activeThemeName,
       colors: { ...colors },
       exportedAt: new Date().toISOString(),
-      version: '5.5.6',
+      version: APP_VERSION,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

@@ -4,7 +4,8 @@ import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { Send, Bot, MessageSquare, Sparkles, Settings, Trash2, Terminal, Wand as Wand2, Zap, Maximize2, Minimize2, X, Play, Terminal as TerminalIcon, Globe, Paperclip, Image as ImageIcon, FileText, GitCommitHorizontal, ToggleLeft, ToggleRight, XCircle, CheckCircle, Square, Radio, Wrench, ChevronDown, ChevronRight } from 'lucide-react';
 import { FileNode } from '../hooks/useFileSystem';
-import { cn } from '../lib/utils';
+import { cn, safeJsonParse } from '../lib/utils';
+import { APP_VERSION } from '../constants/version';
 import { terminalService } from '../services/terminalService';
 import { socketService } from '../services/socketService';
 import { notificationService } from '../services/notificationService';
@@ -72,8 +73,8 @@ const AIAssistant = forwardRef<any, AIAssistantProps>(({
   const [mode, setMode] = useState<AIMode>(() => (localStorage.getItem('nexus_ai_mode') as AIMode) || 'chat');
   const [isSearchEnabled, setIsSearchEnabled] = useState(false);
   const [messages, setMessages] = useState<Message[]>(() => {
-    const saved = localStorage.getItem('nexus_ai_messages');
-    return saved ? JSON.parse(saved) : [];
+    const saved = safeJsonParse<Message[] | null>(localStorage.getItem('nexus_ai_messages'), null);
+    return Array.isArray(saved) ? saved : [];
   });
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -609,7 +610,7 @@ const AIAssistant = forwardRef<any, AIAssistantProps>(({
         method: 'POST',
         headers: { 'Authorization': `Bearer ${githubToken}`, 'Accept': 'application/vnd.github.v3+json', 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: `🤖 Nexus AI: ${changeSummary}\n\nApplied via Nexus IDE AI Assistant (v5.5.6)`,
+          message: `🤖 Nexus AI: ${changeSummary}\n\nApplied via Nexus IDE AI Assistant (v${APP_VERSION})`,
           tree: treeData.sha,
           parents: [latestCommitSha]
         })
@@ -1061,6 +1062,7 @@ const AIAssistant = forwardRef<any, AIAssistantProps>(({
         } else if (provider === 'ollama') {
           const response = await fetch(`${ollamaUrl}/api/chat`, {
             method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               model: model || 'llama3',
               messages: [
@@ -1071,6 +1073,10 @@ const AIAssistant = forwardRef<any, AIAssistantProps>(({
               ...(isToolEnabled ? { tools: toOllamaTools(AI_TOOLS) } : {}),
             })
           });
+          if (!response.ok) {
+            const detail = await response.text().catch(() => '');
+            throw new Error(`Ollama request failed (${response.status}). ${detail.slice(0, 200)}`);
+          }
           const data = await response.json();
           return { text: data.message?.content || '' };
         }

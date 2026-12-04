@@ -249,7 +249,7 @@ export default function Sidebar({
             <div className="flex gap-2">
               <button
                 onClick={() => {
-                  onClearWorkspace();
+                  onClearWorkspace?.();
                   setShowClearConfirm(false);
                 }}
                 className="flex-1 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-300 rounded text-[10px] font-bold transition-colors"

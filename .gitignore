@@ -1,9 +1,9 @@
-```
 # Dependencies
 node_modules/
 
 # Build outputs
 dist/
+dist-embed/
 build/
 target/
 
@@ -91,4 +91,9 @@ istanbul/
 # System
 .DS_Store
 Thumbs.db
-```
+
+# Tauri generated files
+src-tauri/gen/schemas/
+
+# Packed npm artifacts
+*.tgz

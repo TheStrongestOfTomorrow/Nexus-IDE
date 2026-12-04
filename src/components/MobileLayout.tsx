@@ -36,8 +36,8 @@ interface MobileLayoutProps {
   airplaneModeEnabled: boolean;
   ollamaUrl: string;
   sessionSavedAt: string | null;
-  gitBranch?: string;
-  gitRepoName?: string;
+  gitBranch?: string | null;
+  gitRepoName?: string | null;
   // Callbacks
   onHandleSelectFile: (id: string) => void;
   onCloseFile: (id: string) => void;
@@ -65,8 +65,8 @@ interface MobileLayoutProps {
   setOllamaUrl: (u: string) => void;
   onToggleAirplaneMode: () => void;
   onToggleFullLock: () => void;
-  setGitBranch: (b: string | undefined) => void;
-  setGitRepoName: (r: string | undefined) => void;
+  setGitBranch: (b: string | null) => void;
+  setGitRepoName: (r: string | null) => void;
   setUiMode: (m: any) => void;
   toggleTouchMode: () => void;
   aiAssistantRef: React.RefObject<any>;

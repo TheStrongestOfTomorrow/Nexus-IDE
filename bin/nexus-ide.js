@@ -11,17 +11,33 @@
  *   npx nexus-ide --help   Show help
  */
 
-import { spawn, execSync } from 'child_process';
-import { createServer } from 'http';
+import { spawn } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import https from 'https';
+import { createRequire } from 'module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const rootDir = join(__dirname, '..');
+
+// `tsx` may be hoisted next to this package or nested under it, so resolve it
+// through Node's resolver instead of assuming a fixed node_modules layout.
+function resolveTsxCli() {
+  const requireFromRoot = createRequire(join(rootDir, 'package.json'));
+  try {
+    return requireFromRoot.resolve('tsx/cli');
+  } catch {
+    try {
+      return join(dirname(requireFromRoot.resolve('tsx/package.json')), 'dist', 'cli.mjs');
+    } catch {
+      return null;
+    }
+  }
+}
+
+const tsxCli = resolveTsxCli();
 
 // ANSI colors
 const colors = {
@@ -197,12 +213,18 @@ async function startDevServer(port = 3000, host = 'localhost', openBrowser = fal
   // Import and run the server
   const serverPath = join(rootDir, 'server.ts');
   
-  const child = spawn('npx', ['tsx', serverPath], {
+  if (!tsxCli) {
+    log('Unable to locate the tsx runtime. Reinstall Nexus IDE (npm install -g).', 'red');
+    process.exit(1);
+  }
+
+  const child = spawn(process.execPath, [tsxCli, serverPath], {
     cwd: rootDir,
     stdio: 'inherit',
-    shell: true,
-    env: { ...process.env, PORT: port.toString() }
+    env: { ...process.env, PORT: port.toString(), HOST: host }
   });
+
+  child.on('exit', (code) => process.exit(code ?? 0));
 
   if (openBrowser) {
     setTimeout(() => {
@@ -232,16 +254,30 @@ async function build() {
 
 async function serve(port = 3000, host = 'localhost') {
   console.log(logo);
-  
+
   const distPath = join(rootDir, 'dist');
   if (!existsSync(distPath)) {
     log('No build found. Building first...', 'yellow');
     await build();
   }
-  
+
   log(`Serving Nexus IDE at http://${host}:${port}`, 'green');
-  
-  await runCommand('npx', ['serve', distPath, '-p', port.toString()]);
+
+  // Use the real Express server (API routes + static assets + WebSockets)
+  // instead of a generic static file server.
+  if (!tsxCli) {
+    log('Unable to locate the tsx runtime. Reinstall Nexus IDE (npm install -g).', 'red');
+    process.exit(1);
+  }
+
+  const serverPath = join(rootDir, 'server.ts');
+  const child = spawn(process.execPath, [tsxCli, serverPath], {
+    cwd: rootDir,
+    stdio: 'inherit',
+    env: { ...process.env, NODE_ENV: 'production', PORT: port.toString(), HOST: host },
+  });
+
+  child.on('exit', (code) => process.exit(code ?? 0));
 }
 
 async function preview(port = 3000, host = 'localhost') {

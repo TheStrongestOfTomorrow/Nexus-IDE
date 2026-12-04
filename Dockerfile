@@ -1,41 +1,36 @@
-# Nexus IDE v4.2 - Docker Configuration
-FROM node:20-alpine AS builder
+# Nexus IDE — production container
+# Build: docker build -t nexus-ide .
+# Run:   docker run --rm -p 3000:3000 nexus-ide
+
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Copy package files
 COPY package*.json ./
-
-# Install dependencies
 RUN npm ci
 
-# Copy source code
 COPY . .
+RUN npm run build:vercel
 
-# Build the app
-RUN npm run build
-
-# Production stage
-FROM node:20-alpine
+FROM node:22-alpine AS runner
 
 WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOST=0.0.0.0
 
-# Install serve to run the built app
-RUN npm install -g serve
+# Runtime dependencies (the CLI can also build/serve from this install).
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy built files from builder
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/server.ts ./server.ts
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
-# Install production dependencies only
-RUN npm ci --omit=dev
-
-# Expose port
 EXPOSE 3000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3000', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 
-# Start the app
-CMD ["serve", "-s", "dist", "-l", "3000"]
+# Node 22 can execute TypeScript directly, so no build step is needed for the server.
+CMD ["node", "--experimental-strip-types", "server.ts"]
