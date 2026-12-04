@@ -67,11 +67,11 @@
     "clean": "rm -rf dist",
     "lint": "oxlint src server.ts bin",
     "capacitor:android": "npm run build && npx cap sync android && npx cap open android",
-    "prepublishOnly": "npm run build:vercel",
+    "prepublishOnly": "npm run build:web",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm run build",
     "build:embed": "vite build --mode embed --outDir dist-embed",
-    "build:vercel": "npm run build && npm run build:embed && cp dist-embed/nexus-embed.es.js dist/ && cp embed-example.html dist/",
+    "build:web": "npm run build && npm run build:embed && cp dist-embed/nexus-embed.es.js dist/ && cp embed-example.html dist/",
     "lint:fix": "oxlint src server.ts bin --fix"
   },
   "dependencies": {

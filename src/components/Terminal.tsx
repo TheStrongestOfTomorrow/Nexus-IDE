@@ -8,6 +8,7 @@ import webcontainerService, { WebContainerState } from '../services/webcontainer
 import { X, Terminal as TerminalIcon, Cpu, Loader2, ScrollText, Activity, Circle, CheckCircle2 } from 'lucide-react';
 import { FileNode } from '../hooks/useFileSystem';
 import { cn } from '../lib/utils';
+import { loadPyodideRuntime } from '../lib/pyodideLoader';
 
 interface TerminalProps {
   files: FileNode[];
@@ -747,8 +748,7 @@ export default function Terminal({ files, onClose, onPreview }: TerminalProps) {
       setIsPyodideLoading(true);
       term.writeln('\r\n\x1b[1;33mLoading Pyodide runtime...\x1b[0m');
       try {
-        // @ts-ignore
-        pyodideRef.current = await window.loadPyodide();
+        pyodideRef.current = await loadPyodideRuntime();
         setIsPyodideLoading(false);
         term.writeln('\x1b[1;32mPyodide loaded successfully.\x1b[0m');
       } catch (err: any) {
