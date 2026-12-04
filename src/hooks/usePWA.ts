@@ -18,9 +18,11 @@ export function usePWA() {
   // ── Service Worker update detection (existing PWA logic) ──────────────────
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistration().then(reg => {
-        if (!reg) return;
+    if (!('serviceWorker' in navigator)) return;
+    let disposed = false;
+
+    navigator.serviceWorker.getRegistration().then(reg => {
+        if (!reg || disposed) return;
 
         const handleUpdate = (worker: ServiceWorker) => {
           waitingWorker.current = worker;
@@ -41,15 +43,23 @@ export function usePWA() {
             });
           }
         });
+      })
+      .catch(() => {
+        // Registration can fail on unsupported/insecure origins.
       });
 
-      let refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshing) return;
-        refreshing = true;
-        window.location.reload();
-      });
-    }
+    let refreshing = false;
+    const handleControllerChange = () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+
+    return () => {
+      disposed = true;
+      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+    };
   }, []);
 
   // ── On boot: clear pending update flag after reload ──────────────────────
@@ -75,7 +85,11 @@ export function usePWA() {
   };
 
   const preinstallOffline = () => {
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+    if (!('serviceWorker' in navigator)) {
+      alert('Service workers are not supported in this browser.');
+      return;
+    }
+    if (navigator.serviceWorker.controller) {
       setIsPreinstalling(true);
       setPreinstallProgress(0);
       navigator.serviceWorker.controller.postMessage({ type: 'PREINSTALL_DEPENDENCIES' });
@@ -85,8 +99,10 @@ export function usePWA() {
   };
 
   useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+
     const handleMessage = (event: MessageEvent) => {
-      if (event.data.type === 'PREINSTALL_COMPLETE') {
+      if (event.data?.type === 'PREINSTALL_COMPLETE') {
         setIsPreinstalling(false);
         setPreinstallProgress(100);
         setTimeout(() => setPreinstallProgress(0), 3000);

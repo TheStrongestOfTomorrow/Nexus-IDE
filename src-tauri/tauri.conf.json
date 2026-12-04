@@ -1,137 +1,60 @@
 {
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nexus IDE",
+  "version": "5.5.7",
+  "identifier": "com.nexus-ide.app",
   "build": {
-    "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev",
-    "devPath": "http://localhost:3000",
-    "distDir": "../dist"
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
   },
-  "package": {
-    "productName": "Nexus IDE",
-    "version": "5.5.6"
-  },
-  "tauri": {
-    "capabilities": {
-      "$schema": "../gen/schemas/desktop-schema.json",
-      "all": true,
-      "fs": {
-        "all": true,
-        "scope": ["**"]
-      },
-      "shell": {
-        "all": true,
-        "execute": true,
-        "sidecar": true,
-        "scope": [
-          {
-            "name": "sh",
-            "cmd": "sh",
-            "args": true
-          },
-          {
-            "name": "cmd",
-            "cmd": "cmd",
-            "args": true
-          },
-          {
-            "name": "powershell",
-            "cmd": "powershell",
-            "args": true
-          }
-        ]
-      },
-      "dialog": {
-        "all": true,
-        "open": true,
-        "save": true
-      },
-      "http": {
-        "all": true,
-        "request": true,
-        "scope": ["https://**", "http://**"]
-      },
-      "notification": {
-        "all": true
-      },
-      "os": {
-        "all": true
-      },
-      "path": {
-        "all": true
-      },
-      "process": {
-        "all": true
-      },
-      "window": {
-        "all": true
-      }
-    },
-    "bundle": {
-      "active": true,
-      "category": "DeveloperTool",
-      "copyright": "Copyright © 2025 TheStrongestOfTomorrow",
-      "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
-      },
-      "externalBin": [],
-      "icon": [
-        "icons/32x32.png",
-        "icons/128x128.png",
-        "icons/128x128@2x.png",
-        "icons/icon.icns",
-        "icons/icon.ico"
-      ],
-      "identifier": "com.nexus-ide.app",
-      "longDescription": "Nexus IDE v5.5.6 — The Freedom Update. AI streaming, 36 AI tools, secure collaboration, mobile UI, terminal freedom, and redesigned settings.",
-      "macOS": {
-        "entitlements": null,
-        "exceptionDomain": "",
-        "frameworks": [],
-        "signingIdentity": null,
-        "minimumSystemVersion": "10.15"
-      },
-      "resources": [],
-      "shortDescription": "The AI-First, Browser-Based IDE",
-      "targets": "all",
-      "windows": {
-        "certificateThumbprint": null,
-        "digestAlgorithm": "sha256",
-        "timestampUrl": "",
-        "wix": {
-          "bannerPath": null,
-          "dialogImagePath": null
-        }
-      },
-      "appimage": {
-        "bundleMediaFramework": true
-      }
-    },
-    "security": {
-      "csp": "default-src 'self'; img-src 'self' data: https: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https: wss: ws:; font-src 'self' data:; worker-src 'self' blob:;"
-    },
-    "updater": {
-      "active": true,
-      "endpoints": [],
-      "dialog": true,
-      "pubkey": ""
-    },
+  "app": {
     "windows": [
       {
-        "fullscreen": false,
-        "height": 800,
-        "resizable": true,
+        "label": "main",
         "title": "Nexus IDE",
         "width": 1200,
+        "height": 800,
         "minWidth": 800,
         "minHeight": 600,
         "center": true,
+        "resizable": true,
+        "fullscreen": false,
         "decorations": true,
         "transparent": false,
         "theme": "Dark"
       }
     ],
-    "systemTray": {
-      "iconPath": "icons/icon.ico",
-      "iconAsTemplate": true
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: https: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https: wss: ws:; font-src 'self' data:; worker-src 'self' blob:;"
+    },
+    "trayIcon": {
+      "iconPath": "icons/32x32.png",
+      "iconIsTemplate": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "copyright": "Copyright © 2025 TheStrongestOfTomorrow",
+    "shortDescription": "The AI-First, Browser-Based IDE",
+    "longDescription": "Nexus IDE v5.5.7 — The Reliability Update. AI streaming, 51 AI tools, secure collaboration, mobile UI, terminal freedom, and redesigned settings.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+      }
     }
   }
 }

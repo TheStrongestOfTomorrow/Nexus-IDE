@@ -1,11 +1,12 @@
 <div align="center">
 
-# 🚀 Nexus IDE v2 (MIT)
+# 🚀 Nexus IDE (MIT)
 
 ### A state-of-the-art, high-performance, browser-native IDE.
-**Zero server dependencies. Zero cloud lag. Bring-your-own-key privacy. All inside a browser tab.**
+**Static-first. Server-optional. Zero cloud lock-in. Bring-your-own-key privacy — all inside a browser tab.**
 
 [![Live Demo](https://img.shields.io/badge/Try_It_Now-Vercel-000000?style=for-the-badge&labelColor=1e293b&logo=vercel)](https://nexus-ide.vercel.app/)
+[![CI](https://github.com/TheStrongestOfTomorrow/Nexus-IDE/actions/workflows/ci.yml/badge.svg)](https://github.com/TheStrongestOfTomorrow/Nexus-IDE/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Version-5.5.7-3b82f6?style=for-the-badge&labelColor=1e293b)](https://github.com/TheStrongestOfTomorrow/Nexus-IDE)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6?style=for-the-badge&labelColor=1e293b)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Web_|_Tauri_|_Android-059669?style=for-the-badge&labelColor=1e293b)](https://github.com/TheStrongestOfTomorrow/Nexus-IDE)
@@ -16,6 +17,8 @@
 *No installs, no credit cards, no sign-ups. Starts nearly instantly.*
 
 </div>
+
+> **🆕 v5.5.7 — Reliability Refresh.** Vite 8 + React 19, a hardened collaboration/server layer, a real lint gate (oxlint) in CI, a self-contained embed build, and first-class Docker/Vercel deployment. Production audit is down to two low-severity advisories. [Jump to the release notes](#-update-log).
 
 ---
 
@@ -36,8 +39,8 @@ Furthermore, modern AI assistants route your code through proprietary middle-man
     *   *Node.js WebContainers:* Execute full, in-browser Node.js runtime instances. Run `npm install`, compile React/Vite/Express code, and host/preview development backends directly from your browser tab.
 *   **Multi-Modal AI Agents (51 Built-in Tools):** Supports **12 top-tier AI providers** (Anthropic Claude, OpenAI, Google Gemini, xAI Grok, Mistral, DeepSeek, local Ollama, and more). Features **Chat, Agent, and Prototyper** modes. In Agent mode, the LLM can programmatically edit files, execute compile scripts in your terminal, manage git histories, and search the web.
 *   **True Local Drive Synchronization:** Mount a real directory from your physical hard drive directly into the browser tab using the browser's modern **File System Access API**. Edits inside Nexus write back to your physical disk in real-time.
-*   **Serverless P2P Collaboration:** Code together with teams in real-time using secure, password-gated peer-to-peer tunnels. Features SHA-256 hashing for session integrity and extensive host controls (kick participants, transfer host).
-*   **Universal Portability:** One codebase compiled for Web (static assets), Desktop (Tauri wrappers for macOS, Windows, Linux), and Mobile (Capacitor wrapper compiled as an Android APK with swipe layouts and landscape/split view optimization).
+*   **Real-Time Collaboration, Self-Hosted:** Code together through the bundled WebSocket relay (or a relay you point at with `VITE_COLLAB_WS_URL`). Sessions are password-gated with SHA-256 hashing, scoped edit broadcasts, participant presence, and host controls (kick, transfer host).
+*   **Universal Portability:** One codebase compiled for Web (static assets), Desktop (Tauri 2 wrappers for macOS, Windows, Linux), and Mobile (Capacitor wrapper compiled as an Android APK with swipe layouts and landscape/split view optimization).
 
 ---
 
@@ -111,10 +114,10 @@ The heart of the system relies on a **bidirectional filesystem bridge** utilizin
 ## ⚡ Quick Start
 
 ### 1. Web Version (Fastest Preview)
-Open **[thestrongestoftomorrow.github.io/Nexus-IDE](https://nexus-ide.vercel.app/)** on any desktop, tablet, or mobile browser to start coding immediately.
+Open **[nexus-ide.vercel.app](https://nexus-ide.vercel.app/)** (mirrored on [GitHub Pages](https://thestrongestoftomorrow.github.io/Nexus-IDE/)) on any desktop, tablet, or mobile browser to start coding immediately.
 
 ### 2. One-Line Install (Recommended)
-Install the Nexus IDE CLI and all dependencies with one command. It requires Node.js 18+ and npm:
+Install the Nexus IDE CLI and all dependencies with one command. It requires Node.js 20.19+ and npm:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TheStrongestOfTomorrow/Nexus-IDE/main/install.sh | bash
@@ -136,11 +139,21 @@ Run Nexus locally on your computer with complete SharedArrayBuffer and loopback 
 git clone https://github.com/TheStrongestOfTomorrow/Nexus-IDE.git
 cd Nexus-IDE
 
-# Install dependencies and start the Vite server
-npm install
+# Node.js 20.19+ is required
+npm ci
 npm start
 ```
 Your browser will open automatically at `http://localhost:3000` with the correct cross-origin isolation headers applied.
+
+Useful development commands:
+
+```bash
+npm run dev        # Express + Vite dev server with HMR
+npm run lint       # oxlint static analysis (also runs in CI)
+npm run typecheck  # Strict TypeScript check (also runs in CI)
+npm run build      # Production bundle
+npm run check      # Lint + typecheck + build
+```
 
 ### 4. Docker Deployment
 ```bash
@@ -148,7 +161,7 @@ docker-compose up -d
 ```
 
 ### 5. Desktop Compile (Tauri)
-Nexus compiles to an ultra-lightweight native application (averaging under 25MB) using the Rust-based Tauri framework:
+Nexus compiles to an ultra-lightweight native application (averaging under 25MB) using **Tauri 2**. Requires Rust stable plus the platform webview dependencies listed at [v2.tauri.app/start/prerequisites](https://v2.tauri.app/start/prerequisites/):
 ```bash
 # Start Tauri Dev
 npm run tauri:dev
@@ -165,18 +178,60 @@ npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
 
+### 7. Build & Deploy Anywhere
+
+| Target | Command / Config | Notes |
+| :--- | :--- | :--- |
+| **Vercel** | `vercel --prod` | Uses `vercel.json`; COOP/COEP + embed CORS headers included. |
+| **Docker** | `docker compose up -d --build` | Multi-stage build; healthcheck on `/api/health`. |
+| **GitHub Pages** | push to `main` | `.github/workflows/gh-pages.yml` sets `VITE_BASE_URL=/Nexus-IDE/`. |
+| **Static host** | `npm run build` | Set `VITE_COLLAB_WS_URL` to enable collaboration. |
+| **Embeddable widget** | `npm run build:embed` | Emits a self-contained `dist-embed/nexus-embed.es.js` (see `EMBED_GUIDE.md`). |
+
+> **Bring your own backend (optional):** `server.ts` provides GitHub OAuth, the collaboration relay, workspace hosting, and AI proxying. `docker-compose.yml` documents the required environment variables.
+
 ---
 
 ## 📝 Update Log
 
-### v5.5.7 — Automatic CLI Updates and Reliable Workspace Hosting
+### v5.5.7 — Reliability Refresh (current)
 
-- Added a one-line installer at `install.sh` for Node.js 18+ environments.
-- Added non-blocking update checks when `nexus-ide` starts and every 30 minutes during a running session.
-- Added `NEXUS_IDE_AUTO_UPDATE=false` for users who want to opt out.
-- Fixed WebSocket text messages being misclassified as binary messages.
-- Added workspace hosting validation and the `/api/health` service endpoint.
-- Added fuzzy Quick Open search, file search, and IDE keyboard shortcuts.
+This release is a full maintenance and modernization pass. No data migration is required — existing IndexedDB workspaces, settings, and API keys keep working.
+
+#### 🧰 Toolchain & code quality
+- Upgraded to **Vite 8 (Rolldown), React 19, TypeScript 5.9, and Tailwind CSS 4**, with strict typechecking.
+- Added **oxlint** (`.oxlintrc.json`, `npm run lint`) as a real quality gate in CI, Pages, and publish workflows. Current status: **0 errors**.
+- Added Dependabot groups plus CodeQL scanning.
+- Migrated the desktop shell to **Tauri 2** (v2 config, capability file, CLI/API 2.13, tray icon) and removed the invalid v1/v2 config mix that broke every desktop release.
+- Updated GitHub Actions to the current Node 24 runtimes: `checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`, `setup-java@v6`, `codeql-action@v4`, and `tauri-action@v1`.
+- Removed the unused `glob` dependency and overrode `dompurify`; production audit is now **2 low** advisories (`mermaid`/`katex`).
+
+#### 🐛 Reliability fixes
+- Session restore now runs **once** after boot instead of re-running on every tab/file change (no more reverted tabs).
+- Fixed the never-firing 30-second autosave, the Pomodoro countdown, and stale bottom-panel resize listeners.
+- Fixed collaboration auto-backup being reset by typing and saving stale participant data.
+- Fixed WebSocket leaks, text frames misclassified as binary, Ollama error handling, and corrupted-localStorage crashes.
+- Fixed the service worker deleting its own active asset/code/page caches and double-reload after an update.
+- Single-sourced the version: `package.json` now feeds the UI, service worker, Tauri config, and update checker.
+
+#### 🤝 Collaboration & server hardening
+- Password-gated joins, host transfer, kicks, session timeouts, participant presence, and session-scoped edit broadcasts.
+- Express server: configurable `PORT`/`HOST`, JSON 404s for unknown `/api/*`, OAuth CSRF state, safer token handling, hosted-workspace limits/TTL, graceful shutdown, and `/api/health` + `/api/version`.
+- OAuth redirects and hosted-workspace URLs now respect `APP_URL` or `X-Forwarded-*` headers behind proxies.
+
+#### 🧩 Embed & deployment
+- The embed build is a **single self-contained ES module** with inlined Shadow DOM styles, a stable `nexus-embed.es.js` filename, and working `NexusIDE`/`NexusEmbed` exports. CDN imports now receive CORS/CORP headers.
+- Added `Dockerfile` (multi-stage), `docker-compose.yml`, `.dockerignore`, and `vercel.json` (SPA rewrites + isolation headers).
+- GitHub Pages sets the correct base path; generated `dist/` and `dist-embed/` output is ignored by Git.
+- The installed CLI now resolves `tsx` correctly from hoisted dependencies, so `npm install -g` / `npx nexus-ide` works.
+
+#### 🎨 UI refresh
+- Refreshed title bar with a version chip and one-click Refresh, a gradient status bar, a glowing welcome screen, and better focus rings/tooltips.
+
+#### 📋 Upgrade notes
+- Node.js **20.19+** is required (Vite 8). Node 22 LTS is recommended.
+- Retired AI model ID `gemini-2.5-pro-preview-06-05` is auto-migrated to `gemini-2.5-pro`.
+- No environment variables are required for the static web build. See `.env.example` for OAuth/collaboration options.
 
 ### Update behavior
 
@@ -190,10 +245,11 @@ We love pull requests! As an open-source, vibe-coded tool, we welcome contributi
 
 1.  **Fork the Repository:** Create your own fork of `TheStrongestOfTomorrow/Nexus-IDE`.
 2.  **Create a Feature Branch:** We suggest naming your branch based on the feature: `feature/add-provider-x` or `bugfix/editor-leak`.
-3.  **Code Quality Standards (Linting):** Ensure your changes compile and pass our TypeScript syntax validator before pushing:
+3.  **Code Quality Standards (Linting):** Ensure your changes compile and pass the linter before pushing:
     ```bash
-    # Run compiler validation (tsc --noEmit)
-    npm run lint
+    npm run lint       # oxlint (correctness errors, config in .oxlintrc.json)
+    npm run typecheck  # tsc --noEmit
+    npm run check      # lint + typecheck + production build
     ```
 4.  **Local Testing:** Test your changes in both light/dark theme orientations and verify no global styles leak out of component bounds.
 
@@ -217,6 +273,6 @@ We love pull requests! As an open-source, vibe-coded tool, we welcome contributi
 <div align="center">
 
 ### Made with ❤️ by Taz & the Open-Source Community
-*Zero downloads. Zero cloud dependencies. Just code.*
+*No install. No lock-in. Just code.*
 
 </div>

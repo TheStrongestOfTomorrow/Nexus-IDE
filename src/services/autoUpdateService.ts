@@ -1,8 +1,10 @@
 /**
- * Auto-Update Service for Nexus IDE v5.5.6
+ * Auto-Update Service for Nexus IDE
  * Checks GitHub releases API for newer versions
  * Provides update notification with changelog
  */
+
+import { APP_VERSION } from '../constants/version';
 
 interface ReleaseInfo {
   tagName: string;
@@ -29,7 +31,7 @@ export interface UpdateCheckResult {
 type UpdateListener = (result: UpdateCheckResult) => void;
 
 class AutoUpdateService {
-  private static CURRENT_VERSION = '5.5.6';
+  private static CURRENT_VERSION = APP_VERSION;
   private static REPO = 'TheStrongestOfTomorrow/Nexus-IDE';
   private listeners: Set<UpdateListener> = new Set();
   private lastCheckResult: UpdateCheckResult | null = null;

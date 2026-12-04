@@ -1,5 +1,4 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import axios from "axios";
 import cookieParser from "cookie-parser";
 import path from "path";
@@ -8,7 +7,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createServer } from "http";
 import { spawn } from "child_process";
 import os from "os";
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -18,17 +17,46 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+  const HOST = process.env.HOST || "0.0.0.0";
 
   // Cross-Origin Isolation headers required for WebContainer API (SharedArrayBuffer)
+  app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    // The embeddable build is meant to be imported from other origins.
+    if (req.path === '/nexus-embed.es.js') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    }
     next();
   });
 
   app.use(express.json({ limit: "10mb" }));
   app.use(cookieParser());
+
+  /** Read a GitHub token from `Authorization: token …` or `Bearer …`. */
+  const getGithubToken = (req: express.Request): string | undefined => {
+    const header = req.headers.authorization;
+    if (!header) return undefined;
+    const token = header.replace(/^(token|bearer)\s+/i, "").trim();
+    return token || undefined;
+  };
+
+  /** Public origin of the app, for OAuth redirects and hosted-workspace links. */
+  const getAppOrigin = (req: express.Request): string => {
+    if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, "");
+    const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+    const protocol = forwardedProto || req.protocol || "http";
+    const host = req.headers["x-forwarded-host"] || req.headers.host || `localhost:${PORT}`;
+    return `${protocol}://${host}`.replace(/\/+$/, "");
+  };
 
   app.get("/api/health", (_req, res) => {
     res.json({
@@ -39,20 +67,62 @@ async function startServer() {
     });
   });
 
+  app.get("/api/version", (_req, res) => {
+    let version = "0.0.0";
+    try {
+      version = JSON.parse(readFileSync(path.join(__dirname, "package.json"), "utf-8")).version;
+    } catch {
+      /* keep fallback */
+    }
+    res.json({ name: "nexus-ide", version });
+  });
+
   // GitHub OAuth Routes
   app.get("/api/auth/github/url", (req, res) => {
     const clientId = process.env.GITHUB_CLIENT_ID;
-    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+    if (!clientId) {
+      return res.status(503).json({ error: "GitHub OAuth is not configured (GITHUB_CLIENT_ID is missing)" });
+    }
+    const appUrl = getAppOrigin(req);
     const redirectUri = `${appUrl}/auth/github/callback`;
-    
-    const url = `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=repo,user`;
-    res.json({ url });
+    const state = crypto.randomUUID();
+
+    res.cookie("nexus_oauth_state", state, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appUrl.startsWith("https://"),
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: "repo read:user user:email",
+      state,
+    });
+    res.json({ url: `https://github.com/login/oauth/authorize?${params.toString()}` });
   });
 
   app.get("/auth/github/callback", async (req, res) => {
-    const { code } = req.query;
+    const { code, state } = req.query;
     const clientId = process.env.GITHUB_CLIENT_ID;
     const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+
+    if (!clientId || !clientSecret) {
+      return res.status(503).send("GitHub OAuth is not configured.");
+    }
+    if (!code || typeof code !== "string") {
+      return res.status(400).send("Missing OAuth code.");
+    }
+    const expectedState = req.cookies?.nexus_oauth_state;
+    if (!expectedState || typeof state !== "string" || state !== expectedState) {
+      return res.status(400).send("Invalid or expired OAuth state. Please try connecting again.");
+    }
+    res.clearCookie("nexus_oauth_state", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: getAppOrigin(req).startsWith("https://"),
+    });
 
     try {
       const response = await axios.post(
@@ -69,17 +139,27 @@ async function startServer() {
         }
       );
 
-      const { access_token } = response.data;
+      const { access_token: accessToken } = response.data;
+      if (!accessToken) {
+        return res.status(502).send("GitHub did not return an access token.");
+      }
 
-      // Escape token for safe interpolation in script tag
-      const safeToken = access_token.replace(/'/g, "\\'").replace(/</g, '\\x3c').replace(/>/g, '\\x3e');
+      // Serialize as JSON so no token content can break out of the script tag.
+      const payload = JSON.stringify({
+        type: "GITHUB_AUTH_SUCCESS",
+        token: accessToken,
+      }).replace(/</g, "\\u003c");
 
-      res.send(`
+      res
+        .status(200)
+        .type("html")
+        .send(`<!doctype html>
         <html>
           <body>
             <script>
+              const payload = ${payload};
               if (window.opener) {
-                window.opener.postMessage({ type: 'GITHUB_AUTH_SUCCESS', token: '${safeToken}' }, window.location.origin);
+                window.opener.postMessage(payload, window.location.origin);
                 window.close();
               } else {
                 window.location.href = '/';
@@ -87,8 +167,7 @@ async function startServer() {
             </script>
             <p>Authentication successful. This window should close automatically.</p>
           </body>
-        </html>
-      `);
+        </html>`);
     } catch (error) {
       console.error("GitHub Auth Error:", error);
       res.status(500).send("Authentication failed");
@@ -99,7 +178,7 @@ async function startServer() {
 
   // Auto-update: check latest release
   app.get("/api/github-proxy/latest-release", async (req, res) => {
-    const token = req.headers.authorization?.replace('token ', '');
+    const token = getGithubToken(req);
     const headers: any = {
       'Accept': 'application/vnd.github.v3+json',
       'User-Agent': 'Nexus-IDE'
@@ -115,7 +194,7 @@ async function startServer() {
   });
 
   app.get("/api/github/user", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     if (!token) return res.status(401).json({ error: "No token" });
 
     try {
@@ -129,7 +208,7 @@ async function startServer() {
   });
 
   app.get("/api/github/repos", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     if (!token) return res.status(401).json({ error: "No token" });
 
     try {
@@ -143,7 +222,7 @@ async function startServer() {
   });
 
   app.get("/api/github/repos/:owner/:repo/contents/:path(*)", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const filePath = req.params[0];
     
@@ -158,7 +237,7 @@ async function startServer() {
   });
 
   app.post("/api/github/repos", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     if (!token) return res.status(401).json({ error: "No token" });
 
     try {
@@ -172,7 +251,7 @@ async function startServer() {
   });
 
   app.post("/api/github/repos/:owner/:repo/push", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const { message, files } = req.body; // files: [{path: string, content: string}]
 
@@ -240,7 +319,7 @@ async function startServer() {
 
   // Repo info (default branch, etc.)
   app.get("/api/github/repos/:owner/:repo/info", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     try {
       const response = await axios.get(`https://api.github.com/repos/${owner}/${repo}`, {
@@ -254,7 +333,7 @@ async function startServer() {
 
   // List commits
   app.get("/api/github/repos/:owner/:repo/commits", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const { sha, per_page, page, path } = req.query;
     const params: Record<string, string> = {};
@@ -275,7 +354,7 @@ async function startServer() {
 
   // Single commit details
   app.get("/api/github/repos/:owner/:repo/commits/:sha", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo, sha } = req.params;
     try {
       const response = await axios.get(`https://api.github.com/repos/${owner}/${repo}/commits/${sha}`, {
@@ -289,7 +368,7 @@ async function startServer() {
 
   // List branches
   app.get("/api/github/repos/:owner/:repo/branches", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     try {
       const response = await axios.get(`https://api.github.com/repos/${owner}/${repo}/branches`, {
@@ -303,7 +382,7 @@ async function startServer() {
 
   // Create git ref (used for branch creation)
   app.post("/api/github/repos/:owner/:repo/git/refs", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     try {
       const response = await axios.post(
@@ -319,7 +398,7 @@ async function startServer() {
 
   // Delete branch
   app.delete("/api/github/repos/:owner/:repo/branches/:branch", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo, branch } = req.params;
     try {
       const response = await axios.delete(
@@ -334,7 +413,7 @@ async function startServer() {
 
   // Get tree
   app.get("/api/github/repos/:owner/:repo/git/trees/:ref", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo, ref } = req.params;
     const { recursive } = req.query;
     const params: Record<string, string> = {};
@@ -352,7 +431,7 @@ async function startServer() {
 
   // Create or update file content
   app.put("/api/github/repos/:owner/:repo/contents/:path(*)", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const filePath = req.params[0];
     try {
@@ -369,7 +448,7 @@ async function startServer() {
 
   // Delete file
   app.delete("/api/github/repos/:owner/:repo/contents/:path(*)", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const filePath = req.params[0];
     try {
@@ -388,7 +467,7 @@ async function startServer() {
 
   // Compare branches
   app.get("/api/github/repos/:owner/:repo/compare/:base...:head", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo, base, head } = req.params;
     try {
       const response = await axios.get(
@@ -403,7 +482,7 @@ async function startServer() {
 
   // List pull requests
   app.get("/api/github/repos/:owner/:repo/pulls", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const { state } = req.query;
     const params: Record<string, string> = {};
@@ -421,7 +500,7 @@ async function startServer() {
 
   // Create pull request
   app.post("/api/github/repos/:owner/:repo/pulls", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     try {
       const response = await axios.post(
@@ -437,7 +516,7 @@ async function startServer() {
 
   // Merge pull request
   app.put("/api/github/repos/:owner/:repo/pulls/:number/merge", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo, number } = req.params;
     try {
       const response = await axios.put(
@@ -453,7 +532,7 @@ async function startServer() {
 
   // List issues
   app.get("/api/github/repos/:owner/:repo/issues", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     const { state } = req.query;
     const params: Record<string, string> = {};
@@ -471,7 +550,7 @@ async function startServer() {
 
   // Create issue
   app.post("/api/github/repos/:owner/:repo/issues", async (req, res) => {
-    const token = req.headers.authorization?.split(" ")[1];
+    const token = getGithubToken(req);
     const { owner, repo } = req.params;
     try {
       const response = await axios.post(
@@ -487,8 +566,8 @@ async function startServer() {
 
   // AI Provider Proxies - Unified handler for all providers
   app.post("/api/ai/:provider", async (req, res) => {
-    const { provider } = req.params;
-    const apiKey = req.headers.authorization?.split(" ")[1];
+    const provider = String(req.params.provider || "").toLowerCase();
+    const apiKey = getGithubToken(req)?.trim();
     
     if (!apiKey && provider !== 'ollama') {
       return res.status(401).json({ error: "Missing API Key" });
@@ -549,8 +628,23 @@ async function startServer() {
       let response;
       
       if (provider === 'ollama') {
-        const ollamaUrl = req.headers['x-ollama-url'] || 'http://localhost:11434';
-        response = await axios.post(`${ollamaUrl}/api/chat`, req.body);
+        const requested = String(req.headers['x-ollama-url'] || 'http://localhost:11434');
+        let ollamaUrl: URL;
+        try {
+          ollamaUrl = new URL(requested);
+        } catch {
+          return res.status(400).json({ error: "Invalid Ollama URL" });
+        }
+        if (!['http:', 'https:'].includes(ollamaUrl.protocol)) {
+          return res.status(400).json({ error: "Ollama URL must use http or https" });
+        }
+        // Block cloud metadata endpoints; local model servers are intentional.
+        if (['169.254.169.254', 'metadata.google.internal'].includes(ollamaUrl.hostname)) {
+          return res.status(400).json({ error: "Ollama URL is not allowed" });
+        }
+        response = await axios.post(`${ollamaUrl.origin}${ollamaUrl.pathname.replace(/\/$/, '')}/api/chat`, req.body, {
+          timeout: 120_000,
+        });
       } else if (providerEndpoints[provider]) {
         const { url, headers } = providerEndpoints[provider];
         response = await axios.post(url, req.body, {
@@ -570,16 +664,97 @@ async function startServer() {
   const httpServer = createServer(app);
   const wss = new WebSocketServer({ server: httpServer });
 
+  type SessionParticipant = { id: string; isHost: boolean };
+  interface CollabSession {
+    clients: Map<WebSocket, SessionParticipant>;
+    lastActivity: number;
+    hostId: string;
+    passwordHash: string | null;
+    timeoutMs: number;
+  }
+
   const clients = new Set<WebSocket>();
   const minecraftClients = new Map<string, WebSocket>(); // sessionId -> Minecraft WS
-  const sessions = new Map<string, { clients: Set<WebSocket>, lastActivity: number }>();
+  const sessions = new Map<string, CollabSession>();
   const hostedWorkspaces = new Map<string, { files: { name: string, content: string }[], lastUpdate: number }>();
-  const SESSION_TIMEOUT = 30 * 60 * 1000; // 30 minutes
+  const DEFAULT_SESSION_TIMEOUT = 30 * 60 * 1000; // 30 minutes
+  const MIN_SESSION_TIMEOUT = 60 * 1000; // 1 minute
+  const MAX_SESSION_TIMEOUT = 8 * 60 * 60 * 1000; // 8 hours
+  const HOSTED_WORKSPACE_TTL = 2 * 60 * 60 * 1000; // 2 hours
+  const MAX_HOSTED_FILES = 500;
+  const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
+  const MAX_SESSION_ID_LENGTH = 64;
+
+  const normalizeSessionId = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const id = value.trim().toUpperCase();
+    return /^[A-Z0-9_-]{3,64}$/.test(id) ? id : null;
+  };
+
+  const toParticipantList = (session: CollabSession) =>
+    Array.from(session.clients.values()).map((participant) => ({
+      id: participant.id,
+      isHost: participant.isHost,
+    }));
+
+  const sendJson = (client: WebSocket, payload: Record<string, unknown>): boolean => {
+    if (client.readyState !== WebSocket.OPEN) return false;
+    client.send(JSON.stringify(payload));
+    return true;
+  };
+
+  const broadcastToSession = (
+    session: CollabSession,
+    payload: Record<string, unknown>,
+    except?: WebSocket,
+  ) => {
+    session.clients.forEach((_participant, client) => {
+      if (client !== except) sendJson(client, payload);
+    });
+  };
+
+  const readPasswordHash = (data: Record<string, unknown>): string | undefined => {
+    const value = data.password_hash ?? data.passwordHash;
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
+  };
+
+  const clampTimeout = (minutes: unknown): number | null => {
+    const value = Number(minutes);
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return Math.min(Math.max(value * 60 * 1000, MIN_SESSION_TIMEOUT), MAX_SESSION_TIMEOUT);
+  };
+
+  /** Locate a usable shell without assumed binaries on PATH. */
+  const resolveShell = (): string => {
+    if (os.platform() === 'win32') {
+      return process.env.COMSPEC || 'powershell.exe';
+    }
+    const candidates = [
+      process.env.SHELL,
+      '/data/data/com.termux/files/usr/bin/bash',
+      '/bin/bash',
+      '/usr/bin/bash',
+      '/bin/sh',
+      '/usr/bin/sh',
+      'bash',
+      'sh',
+    ].filter((candidate): candidate is string => Boolean(candidate));
+
+    const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+    for (const candidate of candidates) {
+      if (candidate.includes('/')) {
+        if (existsSync(candidate)) return candidate;
+      } else if (pathDirs.some((dir) => existsSync(path.join(dir, candidate)))) {
+        return candidate;
+      }
+    }
+    return 'sh';
+  };
 
   // Self-hosting route
   app.get("/hosted/:sessionId/*", (req, res) => {
     const { sessionId } = req.params;
-    const filePath = req.params[0] || "index.html";
+    const filePath = ((req.params as unknown as Record<string, string>)[0]) || "index.html";
     const workspace = hostedWorkspaces.get(sessionId);
 
     if (!workspace) {
@@ -613,8 +788,30 @@ async function startServer() {
     res.send(file.content);
   });
 
+  // Unknown API routes must return JSON, never the SPA shell.
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+
+  // Central error handler so a rejected route cannot crash the process.
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("Unhandled request error:", err);
+    if (res.headersSent) return;
+    res.status(500).json({ error: "Internal server error" });
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    // Serve a previously built embed bundle in dev so embed-example.html works.
+    app.get("/nexus-embed.es.js", (_req, res, next) => {
+      const embedFile = path.join(__dirname, "dist-embed", "nexus-embed.es.js");
+      if (!existsSync(embedFile)) return next();
+      res.type("application/javascript").sendFile(embedFile);
+    });
+
+    // Vite is only needed for the dev middleware; import it lazily so
+    // production startup does not pay for it.
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -622,33 +819,43 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(path.join(__dirname, "dist")));
-    app.get("*", (req, res) => {
+    app.get("*", (req, res, next) => {
+      if (req.path.startsWith("/api/") || req.path.startsWith("/hosted/")) {
+        return next();
+      }
       res.sendFile(path.join(__dirname, "dist", "index.html"));
     });
   }
 
 
-  // Cleanup inactive sessions
-  setInterval(() => {
+  // Cleanup inactive sessions and expired hosted workspaces
+  const cleanupTimer = setInterval(() => {
     const now = Date.now();
     sessions.forEach((session, sessionId) => {
-      if (now - session.lastActivity > SESSION_TIMEOUT) {
+      if (now - session.lastActivity > session.timeoutMs) {
         console.log(`Session ${sessionId} timed out due to inactivity.`);
-        session.clients.forEach(client => {
-          if (client.readyState === WebSocket.OPEN) {
-            client.send(JSON.stringify({ type: 'session:timeout', sessionId }));
-          }
+        broadcastToSession(session, {
+          type: 'session:timeout',
+          sessionId,
+          reason: 'inactivity',
         });
         sessions.delete(sessionId);
       }
     });
-  }, 60000); // Check every minute
+
+    hostedWorkspaces.forEach((workspace, sessionId) => {
+      if (now - workspace.lastUpdate > HOSTED_WORKSPACE_TTL) {
+        hostedWorkspaces.delete(sessionId);
+      }
+    });
+  }, 60000);
+  cleanupTimer.unref?.();
 
   wss.on("connection", (ws, req) => {
     clients.add(ws);
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const isMinecraft = url.pathname === '/minecraft';
-    const minecraftSessionId = url.searchParams.get('sid');
+    const minecraftSessionId = normalizeSessionId(url.searchParams.get('sid'));
 
     console.log(`${isMinecraft ? 'Minecraft' : 'IDE'} client connected. Total clients:`, clients.size);
 
@@ -657,27 +864,109 @@ async function startServer() {
       // Notify IDE clients in this session
       const session = sessions.get(minecraftSessionId);
       if (session) {
-        session.clients.forEach(client => {
-          if (client.readyState === WebSocket.OPEN) {
-            client.send(JSON.stringify({ type: 'minecraft:connected', sessionId: minecraftSessionId }));
-          }
-        });
+        broadcastToSession(session, { type: 'minecraft:connected', sessionId: minecraftSessionId });
       }
     }
 
-    let shell: any = null;
+    let shell: ReturnType<typeof spawn> | null = null;
     let currentSessionId: string | null = null;
+    let hasJoinedSession = false;
+
+    const leaveCurrentSession = () => {
+      if (!currentSessionId) return;
+      const session = sessions.get(currentSessionId);
+      const participant = session?.clients.get(ws);
+      if (session && participant) {
+        session.clients.delete(ws);
+        broadcastToSession(session, {
+          type: 'session:participant_left',
+          sessionId: currentSessionId,
+          participantId: participant.id,
+        });
+
+        if (session.clients.size === 0) {
+          sessions.delete(currentSessionId);
+        } else if (session.hostId === participant.id) {
+          const nextHost = session.clients.values().next().value as SessionParticipant | undefined;
+          if (nextHost) {
+            nextHost.isHost = true;
+            session.hostId = nextHost.id;
+            broadcastToSession(session, {
+              type: 'session:host_transferred',
+              sessionId: currentSessionId,
+              newHostId: nextHost.id,
+            });
+          }
+        }
+      }
+      currentSessionId = null;
+      hasJoinedSession = false;
+    };
+
+    const joinSession = (sessionId: string, data: Record<string, unknown>, mode: 'join' | 'auth') => {
+      const session = sessions.get(sessionId);
+      if (!session) {
+        sendJson(ws, mode === 'auth'
+          ? { type: 'auth-failed', sessionId, message: 'Session not found' }
+          : { type: 'session:error', sessionId, message: 'Session not found' });
+        return;
+      }
+
+      if (session.passwordHash && readPasswordHash(data) !== session.passwordHash) {
+        sendJson(ws, mode === 'auth'
+          ? { type: 'auth-failed', sessionId, message: 'Incorrect password' }
+          : { type: 'session:password_required', sessionId });
+        return;
+      }
+
+      if (currentSessionId && currentSessionId !== sessionId) {
+        leaveCurrentSession();
+      }
+
+      const requestedId = typeof data.userId === 'string' ? data.userId.trim() : '';
+      const participantId = requestedId
+        ? requestedId.slice(0, MAX_SESSION_ID_LENGTH)
+        : `user_${Math.random().toString(36).substring(2, 8)}`;
+
+      const participant: SessionParticipant = {
+        id: participantId,
+        isHost: session.hostId === participantId,
+      };
+      session.clients.set(ws, participant);
+      session.lastActivity = Date.now();
+      currentSessionId = sessionId;
+      hasJoinedSession = true;
+
+      sendJson(ws, {
+        type: 'session:joined',
+        sessionId,
+        participantId,
+        hostId: session.hostId,
+        participants: toParticipantList(session),
+        locked: Boolean(session.passwordHash),
+        timeoutMinutes: Math.round(session.timeoutMs / 60000),
+      });
+
+      broadcastToSession(session, {
+        type: 'session:participant_joined',
+        sessionId,
+        participant,
+      }, ws);
+    };
 
     ws.on("message", (message: any, isBinary: boolean) => {
       try {
         if (isBinary) {
           // Handle binary message
-          const type = message.readUInt8(0);
+          const buffer = Buffer.isBuffer(message) ? message : Buffer.from(message);
+          if (buffer.length < 2) return;
+          const type = buffer.readUInt8(0);
           if (type === 0x01) { // Minecraft Command
-            const sessionLen = message.readUInt8(1);
-            const sessionId = message.toString('utf8', 2, 2 + sessionLen);
-            const command = message.toString('utf8', 2 + sessionLen);
-            
+            const sessionLen = buffer.readUInt8(1);
+            const sessionId = normalizeSessionId(buffer.toString('utf8', 2, 2 + sessionLen));
+            const command = buffer.toString('utf8', 2 + sessionLen);
+            if (!sessionId) return;
+
             const mcWs = minecraftClients.get(sessionId);
             if (mcWs && mcWs.readyState === WebSocket.OPEN) {
               const requestId = Math.random().toString(36).substring(7);
@@ -699,95 +988,217 @@ async function startServer() {
           return;
         }
 
-        const data = JSON.parse(message.toString());
+        const raw = message.toString();
+        if (raw.length > 4 * 1024 * 1024) return;
+        const data = JSON.parse(raw) as Record<string, unknown>;
 
         // Forward Minecraft events to IDE clients
         if (isMinecraft && minecraftSessionId) {
           const session = sessions.get(minecraftSessionId);
           if (session) {
-            session.clients.forEach(client => {
-              if (client.readyState === WebSocket.OPEN) {
-                client.send(JSON.stringify({ type: 'minecraft:event', data }));
-              }
-            });
+            broadcastToSession(session, { type: 'minecraft:event', data });
           }
           return;
         }
 
         if (data.type === "session:create") {
-          const { sessionId } = data;
-          sessions.set(sessionId, { clients: new Set([ws]), lastActivity: Date.now() });
-          currentSessionId = sessionId;
-          ws.send(JSON.stringify({ type: 'session:created', sessionId }));
-        } else if (data.type === "session:join") {
-          const { sessionId } = data;
-          const session = sessions.get(sessionId);
-          if (session) {
-            session.clients.add(ws);
-            session.lastActivity = Date.now();
-            currentSessionId = sessionId;
-            ws.send(JSON.stringify({ type: 'session:joined', sessionId }));
-            // Notify others in session
-            session.clients.forEach(client => {
-              if (client !== ws && client.readyState === WebSocket.OPEN) {
-                client.send(JSON.stringify({ type: 'session:user_joined', sessionId }));
-              }
-            });
-          } else {
-            ws.send(JSON.stringify({ type: 'session:error', message: 'Session not found' }));
+          const sessionId = normalizeSessionId(data.sessionId);
+          if (!sessionId) {
+            sendJson(ws, { type: 'session:error', message: 'Invalid session ID' });
+            return;
           }
-        } else if (data.type === "collab") {
-          if (currentSessionId) {
-            const session = sessions.get(currentSessionId);
-            if (session) {
-              session.lastActivity = Date.now();
-              session.clients.forEach((client) => {
-                if (client !== ws && client.readyState === WebSocket.OPEN) {
-                  client.send(JSON.stringify(data));
-                }
-              });
-            }
-          } else {
-            // Broadcast collaboration data to all other clients (legacy/global)
-            clients.forEach((client) => {
-              if (client !== ws && client.readyState === WebSocket.OPEN) {
-                client.send(JSON.stringify(data));
-              }
-            });
-          }
-        } else if (data.type === "terminal-init") {
-          if (shell) shell.kill();
-          
-          let shellCmd = "bash";
-          if (os.platform() === "win32") {
-            shellCmd = "powershell.exe";
-          } else {
-            // Check for common shells in order of preference
-            const shells = ["/data/data/com.termux/files/usr/bin/bash", "/data/data/com.termux/files/usr/bin/sh", "bash", "sh"];
-            const availableShell = shells.find(candidate =>
-              candidate.includes("/") ? existsSync(candidate) : Boolean(process.env.PATH)
-            );
-            if (availableShell) shellCmd = availableShell;
+          if (sessions.has(sessionId)) {
+            sendJson(ws, { type: 'session:error', sessionId, message: 'Session already exists' });
+            return;
           }
 
+          const requestedId = typeof data.userId === 'string' ? data.userId.trim() : '';
+          const participantId = requestedId
+            ? requestedId.slice(0, MAX_SESSION_ID_LENGTH)
+            : `user_${Math.random().toString(36).substring(2, 8)}`;
+
+          const session: CollabSession = {
+            clients: new Map([[ws, { id: participantId, isHost: true }]]),
+            lastActivity: Date.now(),
+            hostId: participantId,
+            passwordHash: readPasswordHash(data) ?? null,
+            timeoutMs: clampTimeout(data.timeoutMinutes) ?? DEFAULT_SESSION_TIMEOUT,
+          };
+          sessions.set(sessionId, session);
+          currentSessionId = sessionId;
+          hasJoinedSession = true;
+
+          sendJson(ws, {
+            type: 'session:created',
+            sessionId,
+            participantId,
+            hostId: participantId,
+            participants: toParticipantList(session),
+            locked: Boolean(session.passwordHash),
+            timeoutMinutes: Math.round(session.timeoutMs / 60000),
+          });
+        } else if (data.type === "session:join" || data.type === "join-request" || data.type === "session:auth") {
+          const sessionId = normalizeSessionId(data.sessionId);
+          if (!sessionId) {
+            sendJson(ws, { type: 'session:error', message: 'Invalid session ID' });
+            return;
+          }
+          joinSession(sessionId, data, data.type === "session:auth" ? 'auth' : 'join');
+        } else if (data.type === "session:info") {
+          const sessionId = normalizeSessionId(data.sessionId) ?? currentSessionId;
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (session) {
+            sendJson(ws, {
+              type: 'session:info',
+              sessionId,
+              participants: toParticipantList(session),
+              hostId: session.hostId,
+              locked: Boolean(session.passwordHash),
+              timeoutMinutes: Math.round(session.timeoutMs / 60000),
+            });
+          }
+        } else if (data.type === "session:lock" || data.type === "session:unlock") {
+          const sessionId = normalizeSessionId(data.sessionId) ?? currentSessionId;
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          const participant = session?.clients.get(ws);
+          if (!session || !sessionId) return;
+          if (!participant?.isHost) {
+            sendJson(ws, { type: 'session:error', sessionId, message: 'Only the host can change the session lock' });
+            return;
+          }
+          if (data.type === "session:lock") {
+            const hash = readPasswordHash(data);
+            if (!hash) {
+              sendJson(ws, { type: 'session:error', sessionId, message: 'A password hash is required' });
+              return;
+            }
+            session.passwordHash = hash;
+          } else {
+            session.passwordHash = null;
+          }
+          session.lastActivity = Date.now();
+          broadcastToSession(session, {
+            type: 'session:info',
+            sessionId,
+            locked: Boolean(session.passwordHash),
+            participants: toParticipantList(session),
+            hostId: session.hostId,
+          });
+        } else if (data.type === "session:validate-password") {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (!sessionId) return;
+          const valid = Boolean(session) && (
+            !session?.passwordHash || readPasswordHash(data) === session.passwordHash
+          );
+          sendJson(ws, {
+            type: valid ? 'session:password-valid' : 'session:password-invalid',
+            sessionId,
+          });
+        } else if (data.type === "session:kick") {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (!session || !sessionId) return;
+          const requester = session.clients.get(ws);
+          if (!requester?.isHost) {
+            sendJson(ws, { type: 'session:error', sessionId, message: 'Only the host can remove participants' });
+            return;
+          }
+          const targetId = typeof data.participantId === 'string' ? data.participantId : '';
+          for (const [targetWs, participant] of session.clients) {
+            if (participant.id === targetId && targetWs !== ws) {
+              session.clients.delete(targetWs);
+              sendJson(targetWs, { type: 'session:kicked', sessionId, participantId: targetId });
+              broadcastToSession(session, {
+                type: 'session:participant_left',
+                sessionId,
+                participantId: targetId,
+              });
+              break;
+            }
+          }
+        } else if (data.type === "session:transfer_host") {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (!session || !sessionId) return;
+          const requester = session.clients.get(ws);
+          if (!requester?.isHost) {
+            sendJson(ws, { type: 'session:error', sessionId, message: 'Only the host can transfer ownership' });
+            return;
+          }
+          const newHostId = typeof data.newHostId === 'string' ? data.newHostId : '';
+          const target = Array.from(session.clients.values()).find((p) => p.id === newHostId);
+          if (!target) {
+            sendJson(ws, { type: 'session:error', sessionId, message: 'Participant not found' });
+            return;
+          }
+          session.clients.forEach((p) => { p.isHost = p.id === newHostId; });
+          session.hostId = newHostId;
+          broadcastToSession(session, {
+            type: 'session:host_transferred',
+            sessionId,
+            newHostId,
+          });
+        } else if (data.type === "session:timeout") {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (!session || !sessionId) return;
+          const timeoutMs = clampTimeout(data.timeoutMinutes);
+          if (!timeoutMs) return;
+          session.timeoutMs = timeoutMs;
+          session.lastActivity = Date.now();
+          broadcastToSession(session, {
+            type: 'session:timeout',
+            sessionId,
+            timeoutMinutes: Math.round(timeoutMs / 60000),
+          });
+        } else if (data.type === "collab") {
+          const sessionId = normalizeSessionId(data.sessionId) ?? currentSessionId;
+          const session = sessionId ? sessions.get(sessionId) : undefined;
+          if (!session || !session.clients.has(ws)) {
+            sendJson(ws, {
+              type: 'session:error',
+              sessionId: sessionId ?? undefined,
+              message: 'Join a collaboration session before sending edits',
+            });
+            return;
+          }
+          session.lastActivity = Date.now();
+          broadcastToSession(session, data, ws);
+        } else if (data.type === "terminal-init") {
+          if (shell) shell.kill();
+
+          const shellCmd = resolveShell();
           shell = spawn(shellCmd, [], {
             env: { ...process.env, TERM: "xterm-256color" },
             cwd: process.cwd(),
           });
 
-          shell.stdout.on("data", (data: any) => {
-            ws.send(JSON.stringify({ type: "terminal-output", data: data.toString() }));
+          shell.stdout?.on("data", (chunk: Buffer) => {
+            sendJson(ws, { type: "terminal-output", data: chunk.toString() });
           });
 
-          shell.stderr.on("data", (data: any) => {
-            ws.send(JSON.stringify({ type: "terminal-output", data: data.toString() }));
+          shell.stderr?.on("data", (chunk: Buffer) => {
+            sendJson(ws, { type: "terminal-output", data: chunk.toString() });
+          });
+
+          shell.on("error", (err: Error) => {
+            sendJson(ws, {
+              type: "terminal-output",
+              data: `\r\nFailed to start shell (${shellCmd}): ${err.message}\r\n`,
+            });
           });
 
           shell.on("close", () => {
-            ws.send(JSON.stringify({ type: "terminal-output", data: "\r\nProcess exited\r\n" }));
+            sendJson(ws, { type: "terminal-output", data: "\r\nProcess exited\r\n" });
+            shell = null;
           });
         } else if (data.type === "run-file") {
-          const { filename, content, language } = data;
+          const { content, language } = data as { content?: string; language?: string };
+          if (typeof content !== "string") {
+            sendJson(ws, { type: "terminal-output", data: "\r\nNo file content to run.\r\n" });
+            return;
+          }
           let command = "";
           let args: string[] = [];
 
@@ -799,39 +1210,69 @@ async function startServer() {
             args = ["-c", content];
           } else if (language === "html") {
             // HTML files are usually previewed, but we can echo them
-            ws.send(JSON.stringify({ type: "terminal-output", data: "\r\nHTML file - please use the Preview pane.\r\n" }));
+            sendJson(ws, { type: "terminal-output", data: "\r\nHTML file - please use the Preview pane.\r\n" });
             return;
           }
 
           if (command) {
-            const runner = spawn(command, args);
-            runner.stdout.on("data", (data) => ws.send(JSON.stringify({ type: "terminal-output", data: data.toString() })));
-            runner.stderr.on("data", (data) => ws.send(JSON.stringify({ type: "terminal-output", data: data.toString() })));
-            runner.on("close", (code) => ws.send(JSON.stringify({ type: "terminal-output", data: `\r\nProcess finished with exit code ${code}\r\n` })));
+            const runner = spawn(command, args, { timeout: 30_000 });
+            runner.stdout.on("data", (chunk: Buffer) => sendJson(ws, { type: "terminal-output", data: chunk.toString() }));
+            runner.stderr.on("data", (chunk: Buffer) => sendJson(ws, { type: "terminal-output", data: chunk.toString() }));
+            runner.on("error", (err: Error) => {
+              sendJson(ws, { type: "terminal-output", data: `\r\nFailed to run ${language}: ${err.message}\r\n` });
+            });
+            runner.on("close", (code) => sendJson(ws, { type: "terminal-output", data: `\r\nProcess finished with exit code ${code}\r\n` }));
           }
         } else if (data.type === "terminal-input") {
-          if (shell) {
-            shell.stdin.write(data.data);
+          if (shell && typeof data.data === "string") {
+            shell.stdin?.write(data.data);
           }
         } else if (data.type === "workspace:host") {
-          const { sessionId, files } = data;
-          if (typeof sessionId !== "string" || !sessionId || !Array.isArray(files)) {
-            ws.send(JSON.stringify({ type: "workspace:error", message: "A session ID and file list are required." }));
+          const sessionId = normalizeSessionId(data.sessionId);
+          const files = data.files;
+          if (!sessionId || !Array.isArray(files)) {
+            sendJson(ws, {
+              type: "workspace:error",
+              message: "A session ID and file list are required.",
+            });
             return;
           }
 
           const safeFiles = files
-            .filter((file: any) => file && typeof file.name === "string" && typeof file.content === "string")
-            .map((file: any) => ({ name: file.name.replace(/^\/+/, ""), content: file.content }));
+            .filter((file: any) =>
+              file &&
+              typeof file.name === "string" &&
+              typeof file.content === "string" &&
+              file.content.length <= MAX_HOSTED_FILE_BYTES,
+            )
+            .slice(0, MAX_HOSTED_FILES)
+            .map((file: any) => ({
+              name: path.normalize(file.name).replace(/\\/g, "/").replace(/^(\.\.[/\\])+/, "").replace(/^[/\\]+/, ""),
+              content: file.content as string,
+            }));
+
+          if (safeFiles.length === 0) {
+            sendJson(ws, { type: "workspace:error", message: "No valid files to host." });
+            return;
+          }
+
           hostedWorkspaces.set(sessionId, { files: safeFiles, lastUpdate: Date.now() });
-          ws.send(JSON.stringify({
+
+          const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+          const protocol = forwardedProto ||
+            ((req.socket as { encrypted?: boolean }).encrypted ? "https" : "http");
+          const host = req.headers["x-forwarded-host"] || req.headers.host || `localhost:${PORT}`;
+          const origin = (process.env.APP_URL || `${protocol}://${host}`).replace(/\/+$/, "");
+
+          sendJson(ws, {
             type: 'workspace:hosted',
-            url: `${process.env.APP_URL || ''}/hosted/${encodeURIComponent(sessionId)}/index.html`
-          }));
+            url: `${origin}/hosted/${encodeURIComponent(sessionId)}/index.html`,
+          });
         } else if (data.type === "minecraft:command") {
-          const { sessionId, command } = data;
-          const mcWs = minecraftClients.get(sessionId);
-          if (mcWs && mcWs.readyState === WebSocket.OPEN) {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const command = typeof data.command === "string" ? data.command : null;
+          const mcWs = sessionId ? minecraftClients.get(sessionId) : undefined;
+          if (mcWs && command && mcWs.readyState === WebSocket.OPEN) {
             const requestId = Math.random().toString(36).substring(7);
             mcWs.send(JSON.stringify({
               header: {
@@ -848,9 +1289,10 @@ async function startServer() {
             }));
           }
         } else if (data.type === "minecraft:subscribe") {
-          const { sessionId, eventName } = data;
-          const mcWs = minecraftClients.get(sessionId);
-          if (mcWs && mcWs.readyState === WebSocket.OPEN) {
+          const sessionId = normalizeSessionId(data.sessionId);
+          const eventName = typeof data.eventName === "string" ? data.eventName : null;
+          const mcWs = sessionId ? minecraftClients.get(sessionId) : undefined;
+          if (mcWs && eventName && mcWs.readyState === WebSocket.OPEN) {
             const requestId = Math.random().toString(36).substring(7);
             mcWs.send(JSON.stringify({
               header: {
@@ -865,6 +1307,7 @@ async function startServer() {
         }
       } catch (err) {
         console.error("WS Message Error:", err);
+        sendJson(ws, { type: "session:error", message: "Malformed message" });
       }
     });
 
@@ -874,30 +1317,38 @@ async function startServer() {
         minecraftClients.delete(minecraftSessionId);
         const session = sessions.get(minecraftSessionId);
         if (session) {
-          session.clients.forEach(client => {
-            if (client.readyState === WebSocket.OPEN) {
-              client.send(JSON.stringify({ type: 'minecraft:disconnected', sessionId: minecraftSessionId }));
-            }
-          });
+          broadcastToSession(session, { type: 'minecraft:disconnected', sessionId: minecraftSessionId });
         }
       }
-      if (currentSessionId) {
-        const session = sessions.get(currentSessionId);
-        if (session) {
-          session.clients.delete(ws);
-          if (session.clients.size === 0) {
-            session.lastActivity = Date.now(); // Start timeout countdown
-          }
-        }
+      leaveCurrentSession();
+      if (shell) {
+        shell.kill();
+        shell = null;
       }
-      if (shell) shell.kill();
       console.log("Client disconnected. Total clients:", clients.size);
+    });
+
+    ws.on("error", (err) => {
+      console.error("WebSocket error:", err.message);
     });
   });
 
-  httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Full-stack server running on http://localhost:${PORT}`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Nexus IDE server listening on http://${HOST}:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down...`);
+    clearInterval(cleanupTimer);
+    wss.clients.forEach((client) => client.close(1001, "Server shutting down"));
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 5000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-startServer();
+startServer().catch((error) => {
+  console.error("Failed to start Nexus IDE server:", error);
+  process.exit(1);
+});

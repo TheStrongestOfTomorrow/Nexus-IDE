@@ -55,6 +55,9 @@ class AIProviderService {
     };
 
     switch (provider) {
+      case 'gemini':
+        url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+        break;
       case 'openai':
         url = 'https://api.openai.com/v1/chat/completions';
         headers['Authorization'] = `Bearer ${config.apiKey}`;
@@ -141,7 +144,6 @@ class AIProviderService {
 
     // Special handling for Gemini (uses Google's Generative AI REST API)
     if (provider === 'gemini') {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
       const geminiBody = {
         contents: [{ parts: [{ text: prompt }] }],
         systemInstruction: { parts: [{ text: config.systemPrompt }] },
@@ -150,17 +152,7 @@ class AIProviderService {
           maxOutputTokens: config.maxTokens ?? 2048,
         },
       };
-      const data = await this.callProxy(provider, config, geminiBody);
-      // Fallback: try direct call for static hosting
-      let geminiData = data;
-      if (window.location.host.includes('github.io') || window.location.host.includes('vercel.app')) {
-        const directResp = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(geminiBody),
-        });
-        if (directResp.ok) geminiData = await directResp.json();
-      }
+      const geminiData = await this.callProxy(provider, config, geminiBody);
       return {
         text: geminiData.candidates?.[0]?.content?.parts?.[0]?.text || '',
         usage: {
@@ -270,6 +262,7 @@ class AIProviderService {
   // Get available models for a provider (static list)
   getAvailableModels(provider: string): string[] {
     const models: Record<string, string[]> = {
+      gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
       openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-4', 'gpt-3.5-turbo', 'o1-preview', 'o1-mini', 'o3-mini'],
       anthropic: ['claude-opus-4-20250514', 'claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],
       xai: ['grok-3', 'grok-3-fast', 'grok-3-mini', 'grok-2-1212', 'grok-2-vision-1212', 'grok-beta'],

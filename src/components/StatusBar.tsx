@@ -13,8 +13,8 @@ interface StatusBarProps {
   isPreinstalling?: boolean;
   preinstallProgress?: number;
   vibeProgress?: { active: boolean, percent: number, message: string };
-  gitBranch?: string;
-  gitRepoName?: string;
+  gitBranch?: string | null;
+  gitRepoName?: string | null;
 }
 
 export default function StatusBar({ 
@@ -40,11 +40,13 @@ export default function StatusBar({
       }
     };
     checkPwa();
-    window.addEventListener('appinstalled', () => setIsPwaInstalled(true));
+    const handleInstalled = () => setIsPwaInstalled(true);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => window.removeEventListener('appinstalled', handleInstalled);
   }, []);
 
   return (
-    <div className="h-6 bg-nexus-accent text-white flex items-center justify-between px-3 text-[11px] flex-shrink-0 select-none">
+    <div className="h-6 nexus-statusbar-gradient text-white flex items-center justify-between px-3 text-[11px] flex-shrink-0 select-none">
       <div className="flex items-center h-full">
         {gitBranch && (
           <div className="flex items-center gap-1 px-2 hover:bg-white/10 h-full cursor-pointer transition-colors" title={gitRepoName ? `Git: ${gitRepoName}` : 'Git branch'}>

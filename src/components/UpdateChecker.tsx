@@ -75,13 +75,13 @@ export const UpdateChecker: React.FC<UpdateCheckerProps> = ({
         setState('error');
         // Auto-dismiss errors after a few seconds
         setTimeout(() => {
-          if (state === 'error') setState('idle');
+          setState(prev => (prev === 'error' ? 'idle' : prev));
         }, 5000);
       }
     } finally {
       checkInProgressRef.current = false;
     }
-  }, [isOffline, state]);
+  }, [isOffline]);
 
   // ── On mount: check once after a short delay ──────────────────────────────
 

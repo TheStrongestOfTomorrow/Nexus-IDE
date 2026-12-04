@@ -7,6 +7,22 @@ class SocketService {
   private maxReconnectAttempts = 5;
   private binaryMode = false;
   private currentPasswordHash: string | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private manuallyClosed = false;
+
+  /**
+   * Stable per-tab identity shared with CollaborationView.
+   * The server uses it to attribute participants, host transfers and kicks.
+   */
+  getUserId(): string {
+    const KEY = 'nexus_collab_user_id';
+    let id = sessionStorage.getItem(KEY);
+    if (!id) {
+      id = 'user_' + Math.random().toString(36).substring(2, 8);
+      sessionStorage.setItem(KEY, id);
+    }
+    return id;
+  }
 
   setBinaryMode(enabled: boolean) {
     this.binaryMode = enabled;
@@ -65,6 +81,7 @@ class SocketService {
     this.send({
       type: 'session:auth',
       sessionId,
+      userId: this.getUserId(),
       password_hash: passwordHash,
     });
   }
@@ -77,6 +94,7 @@ class SocketService {
       type: 'session:kick',
       sessionId,
       participantId,
+      userId: this.getUserId(),
     });
   }
 
@@ -89,6 +107,7 @@ class SocketService {
       type: 'session:transfer_host',
       sessionId,
       newHostId,
+      userId: this.getUserId(),
     });
   }
 
@@ -100,26 +119,43 @@ class SocketService {
     this.send({
       type: 'session:timeout',
       sessionId,
+      userId: this.getUserId(),
       timeoutMinutes,
     });
   }
 
   connect() {
+    if (typeof window === 'undefined') return;
+
+    // Never open a second socket: callers used to trigger connect() on every
+    // React render, which leaked connections and duplicated every message.
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.manuallyClosed = false;
+
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = window.location.host;
-      
-      const isStatic = host.includes('github.io') || host.includes('vercel.app') || host.includes('netlify.app');
-      
-      // Fallback to Nexus Cloud signaling server if in static mode
-      const socketUrl = isStatic 
-        ? 'wss://nexus-cloud-signal.up.railway.app' 
-        : `${protocol}//${host}`;
+      const isStaticHost = host.includes('github.io') || host.includes('vercel.app') || host.includes('netlify.app');
+      const configuredUrl = import.meta.env.VITE_COLLAB_WS_URL as string | undefined;
 
-      if (isStatic) {
-        console.log('Nexus IDE is running in static mode. Connecting to Nexus Cloud for collaboration...');
+      // Static deployments have no backend. Only connect if the operator has
+      // explicitly configured a signalling relay; never send workspace data to
+      // a hardcoded third-party host.
+      if (isStaticHost && !configuredUrl) {
+        console.info('Nexus IDE is running statically: real-time collaboration is disabled. Set VITE_COLLAB_WS_URL to enable it.');
+        return;
       }
 
+      const socketUrl = configuredUrl || `${protocol}//${host}`;
       this.socket = new WebSocket(socketUrl);
       if (this.binaryMode) this.socket.binaryType = 'arraybuffer';
 
@@ -150,13 +186,19 @@ class SocketService {
         }
       };
 
+      this.socket.onerror = () => {
+        // The close handler owns reconnection; keep the console readable.
+      };
+
       this.socket.onclose = () => {
+        if (this.manuallyClosed) return;
         console.log('Disconnected from Nexus WebSocket');
         if (this.reconnectAttempts < this.maxReconnectAttempts) {
           const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 30000); // exponential backoff, max 30s
           console.log(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts + 1}/${this.maxReconnectAttempts})`);
-          setTimeout(() => {
+          this.reconnectTimer = setTimeout(() => {
             this.reconnectAttempts++;
+            this.socket = null;
             this.connect();
           }, delay);
         } else {
@@ -171,7 +213,21 @@ class SocketService {
   send(data: any) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(data));
+      return true;
     }
+    return false;
+  }
+
+  /** Close the socket and stop automatic reconnection. */
+  disconnect() {
+    this.manuallyClosed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.socket?.close();
+    this.socket = null;
+    this.reconnectAttempts = 0;
   }
 
   /**
@@ -183,6 +239,7 @@ class SocketService {
     this.send({
       type: 'session:create',
       sessionId,
+      userId: this.getUserId(),
       ...(passwordHash ? { password_hash: passwordHash } : {}),
     });
     // Auto-send timeout setting from localStorage
@@ -203,6 +260,7 @@ class SocketService {
     this.send({
       type: 'session:join',
       sessionId,
+      userId: this.getUserId(),
       ...(passwordHash ? { password_hash: passwordHash } : {}),
     });
   }
@@ -215,6 +273,7 @@ class SocketService {
     this.send({
       type: 'join-request',
       sessionId,
+      userId: this.getUserId(),
       password_hash: passwordHash,
     });
   }
@@ -254,6 +313,7 @@ class SocketService {
     this.send({
       type: 'session:validate-password',
       sessionId,
+      userId: this.getUserId(),
       passwordHash,
     });
   }

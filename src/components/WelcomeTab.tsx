@@ -9,8 +9,10 @@ import {
   Settings,
   Clock,
   ChevronRight,
+  RotateCw,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { APP_VERSION } from '../constants/version';
 
 interface WelcomeTabProps {
   onNewFile?: () => void;
@@ -66,14 +68,30 @@ export default function WelcomeTab({
     <div className="flex-1 bg-nexus-bg overflow-y-auto">
       <div className="max-w-[600px] mx-auto px-8 py-16">
         {/* Logo / Header */}
-        <div className="flex flex-col items-center mb-12">
-          <div className="w-16 h-16 rounded-2xl bg-nexus-accent/10 border border-nexus-accent/20 flex items-center justify-center mb-4">
+        <div className="relative flex flex-col items-center mb-12">
+          <div className="absolute -top-10 h-32 w-64 rounded-full bg-nexus-accent/10 blur-3xl" aria-hidden />
+          <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-500/25 to-indigo-500/25 border border-nexus-accent/25 flex items-center justify-center mb-4 shadow-lg shadow-sky-500/10">
             <Zap size={32} className="text-nexus-accent" strokeWidth={1.5} />
           </div>
-          <h1 className="text-2xl font-semibold text-nexus-text tracking-tight">
+          <h1 className="relative text-2xl font-semibold text-nexus-text tracking-tight">
             Nexus IDE
           </h1>
-          <p className="text-xs text-nexus-text-muted mt-1 font-mono">v5.5.6</p>
+          <div className="relative mt-2 flex items-center gap-1.5">
+            <span className="text-[10px] font-mono text-nexus-text-muted bg-nexus-sidebar border border-nexus-border rounded-full px-2 py-0.5">
+              v{APP_VERSION}
+            </span>
+            <button
+              onClick={() => window.location.reload()}
+              className="text-[10px] text-nexus-text-muted hover:text-nexus-text bg-nexus-sidebar border border-nexus-border hover:border-nexus-accent/40 rounded-full px-2 py-0.5 flex items-center gap-1 transition-colors"
+              title="Refresh the IDE"
+            >
+              <RotateCw size={10} />
+              Refresh
+            </button>
+          </div>
+          <p className="relative text-[11px] text-nexus-text-muted/80 mt-3">
+            AI-first, browser-based development workspace
+          </p>
         </div>
 
         {/* Start Section */}

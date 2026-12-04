@@ -7,17 +7,19 @@ export default function PomodoroTimer() {
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
 
   useEffect(() => {
-    if (!isActive || timeLeft <= 0) {
-      if (timeLeft === 0) setIsActive(false);
-      return;
-    }
+    if (!isActive) return;
 
     const interval = setInterval(() => {
-      setTimeLeft(prev => prev - 1);
+      setTimeLeft(prev => Math.max(0, prev - 1));
     }, 1000);
 
     return () => clearInterval(interval);
   }, [isActive]);
+
+  // Stop at zero instead of counting into negative numbers.
+  useEffect(() => {
+    if (timeLeft === 0 && isActive) setIsActive(false);
+  }, [timeLeft, isActive]);
 
   const toggleTimer = () => setIsActive(!isActive);
   const resetTimer = () => {

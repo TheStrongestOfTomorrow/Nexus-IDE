@@ -164,6 +164,7 @@ export default function CollaborationView({
   const [showBackupList, setShowBackupList] = useState(false);
   const [availableBackups, setAvailableBackups] = useState<{ key: string; label: string; timestamp: number; participantCount: number }[]>([]);
   const autoBackupRef = useRef<NodeJS.Timeout | null>(null);
+  const performBackupRef = useRef<(silent?: boolean) => void>(() => {});
 
   // ── Read localStorage settings on mount ───────────────────────────────────
   useEffect(() => {
@@ -197,8 +198,8 @@ export default function CollaborationView({
         setIsInternalJoining(false);
       } else if (msg.type === 'session:participant_joined') {
         const p = msg.participant as Participant | undefined;
-        if (p && !participants.find(ep => ep.id === p.id)) {
-          setParticipants(prev => [...prev, p]);
+        if (p) {
+          setParticipants(prev => (prev.some(ep => ep.id === p.id) ? prev : [...prev, p]));
         }
       } else if (msg.type === 'session:participant_left') {
         setParticipants(prev => prev.filter(p => p.id !== msg.participantId));
@@ -228,8 +229,7 @@ export default function CollaborationView({
       }
     });
     return () => unsubscribe();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [participants]);
+  }, []);
 
   // ── Load last backup timestamp on mount / session change ──────────────────
   useEffect(() => {
@@ -251,14 +251,15 @@ export default function CollaborationView({
     }
 
     autoBackupRef.current = setInterval(() => {
-      performBackup(true);
+      // Always call the latest callback; file edits must not restart the timer.
+      performBackupRef.current(true);
     }, 60000);
 
     return () => {
       if (autoBackupRef.current) clearInterval(autoBackupRef.current);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, files]);
+  }, [sessionId, files.length > 0]);
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const performBackup = useCallback(async (silent = false) => {
@@ -282,6 +283,10 @@ export default function CollaborationView({
       setTimeout(() => setBackupSuccess(false), 2000);
     }
   }, [sessionId, files, participants, hostId]);
+
+  useEffect(() => {
+    performBackupRef.current = performBackup;
+  }, [performBackup]);
 
   const handleRestore = useCallback(async (backup: CollabBackup) => {
     if (onRestoreFiles && backup.files.length > 0) {

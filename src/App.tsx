@@ -55,6 +55,7 @@ import ErrorHandlingService from './services/errorHandlingService';
 import VoiceCommand from './components/VoiceCommand';
 import { MobilePortraitLayout, MobileLandscapeLayout } from './components/MobileLayout';
 import { cn } from './lib/utils';
+import { APP_VERSION } from './constants/version';
 import { Zap, FilePlus, FolderOpen, MessageSquare, Play, Settings, Trash2, Download, LayoutGrid as Layout, Brain, CircleAlert as AlertCircle, X, Save, HardDrive, Columns2, ChevronRight, Terminal as TerminalIcon, FileText } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -107,6 +108,16 @@ export default function App() {
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const aiAssistantRef = useRef<any>(null);
+  const filesRef = useRef(files);
+  const ideRef = useRef(ide);
+  const updateFileRef = useRef(updateFile);
+  const latestStateRef = useRef({ files, ide, handleSaveWorkspace: undefined as unknown as (name?: string) => Promise<void> });
+
+  useEffect(() => {
+    filesRef.current = files;
+    ideRef.current = ide;
+    updateFileRef.current = updateFile;
+  });
   const [pendingAiActions, setPendingAiActions] = useState<any[] | null>(null);
   const [errors, setErrors] = useState<any[]>([]);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
@@ -224,43 +235,50 @@ export default function App() {
     }
   }, [files, addFile, deleteFile, ide]);
 
+  // Keep the autosave callback fresh without restarting the interval on every
+  // render (which previously meant autosave could never fire).
+  useEffect(() => {
+    latestStateRef.current = { files, ide, handleSaveWorkspace };
+  });
+
   // Auto-save every 30 seconds — workspace + full session state
   useEffect(() => {
     autoSaveIntervalRef.current = setInterval(() => {
-      if (files.length > 0) {
-        handleSaveWorkspace();
-        setLastAutoSave(Date.now());
-        // Save full session state
-        sessionPersistenceService.saveSession({
-          activeFileId: ide.activeFileId,
-          openFileIds: ide.openFileIds,
-          activeActivity: ide.activeActivity as string,
-          showSidebar: ide.showSidebar,
-          showAI: ide.showAI,
-          showTerminal: ide.showTerminal,
-          showPreview: ide.showPreview,
-          showSettings: ide.showSettings,
-          showVibeGraph: ide.showVibeGraph,
-          showMinecraftScripts: ide.showMinecraftScripts,
-          isZenMode: ide.isZenMode,
-          uiMode: ide.uiMode,
-          selectedAIProvider: ide.selectedAIProvider,
-          selectedModels: ide.selectedModels,
-          timestamp: Date.now(),
-          version: '5.5.6',
-          sessionId: ide.sessionId,
-        }).then(() => {
-          const savedAt = sessionPersistenceService.formatTimestamp(Date.now());
-          setSessionSavedAt(savedAt);
-          notificationService.success('Session saved', 'Auto-saved at ' + new Date().toLocaleTimeString());
-        }).catch(() => {});
-      }
+      const { files: currentFiles, ide: currentIDE, handleSaveWorkspace: save } = latestStateRef.current;
+      if (currentFiles.length === 0) return;
+
+      void save();
+      setLastAutoSave(Date.now());
+      // Save full session state
+      sessionPersistenceService.saveSession({
+        activeFileId: currentIDE.activeFileId,
+        openFileIds: currentIDE.openFileIds,
+        activeActivity: currentIDE.activeActivity as string,
+        showSidebar: currentIDE.showSidebar,
+        showAI: currentIDE.showAI,
+        showTerminal: currentIDE.showTerminal,
+        showPreview: currentIDE.showPreview,
+        showSettings: currentIDE.showSettings,
+        showVibeGraph: currentIDE.showVibeGraph,
+        showMinecraftScripts: currentIDE.showMinecraftScripts,
+        isZenMode: currentIDE.isZenMode,
+        uiMode: currentIDE.uiMode,
+        selectedAIProvider: currentIDE.selectedAIProvider,
+        selectedModels: currentIDE.selectedModels,
+        timestamp: Date.now(),
+        version: APP_VERSION,
+        sessionId: currentIDE.sessionId,
+      }).then(() => {
+        const savedAt = sessionPersistenceService.formatTimestamp(Date.now());
+        setSessionSavedAt(savedAt);
+        notificationService.success('Session saved', 'Auto-saved at ' + new Date().toLocaleTimeString());
+      }).catch(() => {});
     }, 30000);
 
     return () => {
       if (autoSaveIntervalRef.current) clearInterval(autoSaveIntervalRef.current);
     };
-  }, [files, handleSaveWorkspace, ide]);
+  }, []);
 
   // Airplane Mode — listen for online/offline changes
   useEffect(() => {
@@ -320,14 +338,16 @@ export default function App() {
     localStorage.setItem('nexus_airplane_mode', airplaneModeEnabled.toString());
   }, [airplaneModeEnabled]);
 
-  // Restore session on boot
+  // Restore session on boot — exactly once, after the file system is ready.
+  const hasRestoredSessionRef = useRef(false);
   useEffect(() => {
-    if (!isFsLoaded) return;
+    if (!isFsLoaded || hasRestoredSessionRef.current) return;
+    hasRestoredSessionRef.current = true;
     sessionPersistenceService.restoreSession().then((session) => {
       if (!session) return;
       // Restore session state
       if (session.openFileIds && session.openFileIds.length > 0) {
-        const validIds = session.openFileIds.filter(id => files.some(f => f.id === id));
+        const validIds = session.openFileIds.filter(id => filesRef.current.some(f => f.id === id));
         if (validIds.length > 0) {
           ide.setOpenFileIds(validIds);
           if (session.activeFileId && validIds.includes(session.activeFileId)) {
@@ -348,7 +368,7 @@ export default function App() {
         setSessionSavedAt(sessionPersistenceService.formatTimestamp(session.timestamp));
       }
     }).catch(() => {});
-  }, [isFsLoaded, files.length]);
+  }, [isFsLoaded]);
 
   const [ollamaUrl, setOllamaUrl] = useState(() => localStorage.getItem('nexus_ollama_url') || 'http://localhost:11434');
 
@@ -404,8 +424,7 @@ export default function App() {
       ide.setActiveFileId(files[0].id);
       ide.setOpenFileIds([files[0].id]);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFsLoaded, files.length, ide.activeFileId]);
+  }, [isFsLoaded]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -449,26 +468,26 @@ export default function App() {
             const file = await handle.getFile();
             const content = await file.text();
             const newFile = addFile(file.name, content);
-            ide.handleSelectFile(newFile.id);
+            ideRef.current.handleSelectFile(newFile.id);
           }
         }
       });
     }
-  }, [addFile, ide]);
+  }, [addFile]);
 
   useEffect(() => {
     socketService.connect();
     const unsubscribe = socketService.subscribe((msg) => {
       if (msg.type === 'collab') {
-        updateFile(msg.fileId, msg.content);
+        void updateFileRef.current(msg.fileId, msg.content);
       } else if (msg.type === 'session:created' || msg.type === 'session:joined') {
-        ide.setSessionId(msg.sessionId);
+        ideRef.current.setSessionId(msg.sessionId);
       } else if (msg.type === 'workspace:hosted') {
-        ide.setHostedUrl(msg.url);
+        ideRef.current.setHostedUrl(msg.url);
       }
     });
     return () => unsubscribe();
-  }, [updateFile, ide]);
+  }, []);
 
   if (isPopout) {
     return <PreviewPopout />;
@@ -1190,6 +1209,7 @@ export default function App() {
         isZenMode={ide.isZenMode}
         isOffline={isOffline}
         onToggleAirplaneMode={handleToggleAirplaneMode}
+        onRefresh={() => window.location.reload()}
       />
       
       {pwa.showUpdatePrompt && (

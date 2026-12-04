@@ -4,7 +4,7 @@
  * project (public/v86/buildroot-bzimage.bin, ~5MB). Custom images (ISO, IMG,
  * floppy) can be uploaded by the user for Windows or other Linux distros.
  * 
- * v5.5.6 — Major optimizations: Improved memory management, faster boot times,
+ * v5.5.7 — Major optimizations: Improved memory management, faster boot times,
  * better error recovery, enhanced Alpine Linux support, optimized serial I/O,
  * and reduced bundle size.
  */
@@ -712,8 +712,14 @@ export class V86Service {
       };
 
       // Send command + echo marker so we can detect completion
-      this.emulator.serial0_send(`${cmd}\n`);
-      this.emulator.serial0_send(`echo '${marker}'\n`);
+      const emulator = this.emulator;
+      if (!emulator) {
+        clearTimeout(timeout);
+        reject(new Error('Emulator is not running.'));
+        return;
+      }
+      emulator.serial0_send(`${cmd}\n`);
+      emulator.serial0_send(`echo '${marker}'\n`);
     });
   }
 

@@ -24,6 +24,7 @@ import {
   Circle,
   Monitor,
 } from 'lucide-react';
+import { APP_VERSION } from '../constants/version';
 import { cn } from '../lib/utils';
 import { V86Service } from '../services/v86Service';
 
@@ -182,7 +183,7 @@ function VSCodeMenuBar({ onQuickOpen }: { onQuickOpen?: () => void }) {
           <Sparkles size={11} className="text-white" />
         </div>
         <span className="text-[12px] font-semibold text-white tracking-tight">
-          Nexus IDE 5.5.6
+          Nexus IDE {APP_VERSION}
         </span>
       </div>
 
@@ -450,20 +451,6 @@ function VSCodeBottomPanel({
   const startHeight = useRef(0);
   const rafId = useRef<number>(0);
 
-  const handleDragEnd = useCallback(() => {
-    isDragging.current = false;
-    if (rafId.current) {
-      cancelAnimationFrame(rafId.current);
-      rafId.current = 0;
-    }
-    document.removeEventListener('mousemove', handleDragMove);
-    document.removeEventListener('mouseup', handleDragEnd);
-    document.removeEventListener('touchmove', handleDragMove);
-    document.removeEventListener('touchend', handleDragEnd);
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
-  }, []);
-
   const handleDragMove = useCallback((e: MouseEvent | TouchEvent) => {
     if (!isDragging.current) return;
     if (rafId.current) cancelAnimationFrame(rafId.current);
@@ -473,6 +460,21 @@ function VSCodeBottomPanel({
       onResize(delta);
     });
   }, [onResize]);
+
+  const handleDragEnd = useCallback(() => {
+    isDragging.current = false;
+    if (rafId.current) {
+      cancelAnimationFrame(rafId.current);
+      rafId.current = 0;
+    }
+    // Remove the *current* move handler, not the one captured on first render.
+    document.removeEventListener('mousemove', handleDragMove);
+    document.removeEventListener('touchmove', handleDragMove);
+    document.removeEventListener('mouseup', handleDragEnd);
+    document.removeEventListener('touchend', handleDragEnd);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }, [handleDragMove]);
 
   const handleDragStart = useCallback(
     (clientY: number) => {
@@ -662,7 +664,7 @@ function VSCodeWelcomeTab() {
         <div className="w-20 h-20 mx-auto rounded-2xl bg-[#007acc]/20 flex items-center justify-center">
           <Sparkles size={36} className="text-[#007acc]" />
         </div>
-        <h1 className="text-3xl font-light tracking-tight text-white">Nexus IDE 5.5.6</h1>
+        <h1 className="text-3xl font-light tracking-tight text-white">Nexus IDE {APP_VERSION}</h1>
         <p className="text-sm text-[#858585] leading-relaxed">
           AI-powered code editor with real Alpine Linux, split view, and enhanced editor features.
         </p>

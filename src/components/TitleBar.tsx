@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Search, ChevronRight, Zap, Command, Globe, Settings, User, Mic, Eye, EyeOff, Plane } from 'lucide-react';
+import { Search, ChevronRight, Zap, Command, Globe, Settings, User, Mic, Eye, EyeOff, Plane, RotateCw } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { FileNode } from '../hooks/useFileSystem';
+import { APP_VERSION } from '../constants/version';
 
 interface TitleBarProps {
   activeFile: FileNode | null;
@@ -12,9 +13,10 @@ interface TitleBarProps {
   isZenMode?: boolean;
   isOffline?: boolean;
   onToggleAirplaneMode?: () => void;
+  onRefresh?: () => void;
 }
 
-export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoice, onToggleZenMode, isZenMode, isOffline, onToggleAirplaneMode }: TitleBarProps) {
+export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoice, onToggleZenMode, isZenMode, isOffline, onToggleAirplaneMode, onRefresh }: TitleBarProps) {
   const [isWCOSupported, setIsWCOSupported] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -34,7 +36,7 @@ export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoi
   return (
     <div 
       className={cn(
-        "h-8 flex items-center bg-nexus-sidebar border-b border-nexus-border select-none",
+        "h-8 flex items-center nexus-titlebar-gradient border-b border-nexus-border select-none",
         isWCOSupported ? "titlebar-overlay" : ""
       )}
       style={{
@@ -52,8 +54,11 @@ export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoi
       <div className="flex items-center gap-3 px-4 w-full h-full">
         {/* App Icon & Name */}
         <div className="flex items-center gap-2 mr-4">
-          <Zap size={14} className="text-nexus-accent" />
-          <span className="text-[11px] font-bold text-white uppercase tracking-widest">Nexus 5.5.6</span>
+          <span className="nexus-logo-mark">
+            <Zap size={11} className="text-white" />
+          </span>
+          <span className="text-[11px] font-bold text-white uppercase tracking-widest">Nexus</span>
+          <span className="hidden sm:inline text-[9px] font-mono text-nexus-text-muted/70">v{APP_VERSION}</span>
         </div>
 
         {/* Breadcrumbs */}
@@ -78,7 +83,8 @@ export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoi
             <input 
               type="text"
               placeholder="Search files or commands... (Ctrl+P)"
-              className="w-full bg-nexus-bg border border-nexus-border rounded px-8 py-0.5 text-[11px] text-nexus-text focus:outline-none focus:border-nexus-accent/50 transition-all"
+              aria-label="Search files or commands"
+              className="w-full bg-nexus-bg/80 border border-nexus-border rounded-md px-8 py-0.5 text-[11px] text-nexus-text transition-all focus:outline-none focus:border-nexus-accent/60 focus:ring-1 focus:ring-nexus-accent/30"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -104,10 +110,20 @@ export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoi
 
         {/* Right Side Actions */}
         <div className="flex items-center gap-2 ml-auto" style={{ appRegion: 'no-drag' } as any}>
+          {onRefresh && (
+            <button
+              onClick={onRefresh}
+              className="p-1 hover:bg-white/10 rounded text-gray-500 hover:text-gray-200 transition-colors"
+              title="Refresh Nexus IDE"
+              aria-label="Refresh Nexus IDE"
+            >
+              <RotateCw size={14} />
+            </button>
+          )}
           {onToggleZenMode && (
             <button 
               onClick={onToggleZenMode}
-              className="p-1 hover:bg-[#333] rounded text-gray-500 hover:text-gray-300 transition-colors"
+              className="p-1 hover:bg-white/10 rounded text-gray-500 hover:text-gray-300 transition-colors"
               title="Toggle Zen Mode"
             >
               {isZenMode ? <EyeOff size={14} className="text-nexus-accent" /> : <Eye size={14} />}
@@ -127,15 +143,26 @@ export default function TitleBar({ activeFile, onSearch, onSettings, onToggleVoi
               <Plane size={14} />
             </button>
           )}
-          <button className="p-1 hover:bg-[#333] rounded text-gray-500 hover:text-gray-300 transition-colors">
+          <button
+            className="p-1 hover:bg-white/10 rounded text-gray-500 hover:text-gray-300 transition-colors"
+            title="Open preview in browser"
+            aria-label="Open preview in browser"
+            onClick={() => window.open(window.location.href, '_blank', 'noopener,noreferrer')}
+          >
             <Globe size={14} />
           </button>
-          <button className="p-1 hover:bg-[#333] rounded text-gray-500 hover:text-gray-300 transition-colors">
+          <button
+            className="p-1 hover:bg-white/10 rounded text-gray-500 hover:text-gray-300 transition-colors"
+            title="Account"
+            aria-label="Account"
+          >
             <User size={14} />
           </button>
           <button 
             onClick={onSettings}
-            className="p-1 hover:bg-[#333] rounded text-gray-500 hover:text-gray-300 transition-colors"
+            className="p-1 hover:bg-white/10 rounded text-gray-500 hover:text-gray-300 transition-colors"
+            title="Settings"
+            aria-label="Settings"
           >
             <Settings size={14} />
           </button>

@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import App from './App';
-import './index.css';
+import tailwindStyles from './index.css?inline';
+import xtermStyles from '@xterm/xterm/css/xterm.css?inline';
+
+const embeddedStyles = `${tailwindStyles}\n${xtermStyles}`;
 
 // PostMessage API types
 export interface NexusEmbedMessage {
@@ -137,6 +140,7 @@ const NexusEmbed = forwardRef<NexusEmbedAPI, {
           
           const styleElement = document.createElement('style');
           styleElement.textContent = `
+            ${embeddedStyles}
             #${containerId} {
               all: initial;
               font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
@@ -153,6 +157,13 @@ const NexusEmbed = forwardRef<NexusEmbedAPI, {
         } else {
           rootElement = containerRef.current;
           rootElement.id = containerId;
+          // No shadow boundary: the page needs the app stylesheet too.
+          if (!document.getElementById('nexus-embed-styles')) {
+            const pageStyles = document.createElement('style');
+            pageStyles.id = 'nexus-embed-styles';
+            pageStyles.textContent = embeddedStyles;
+            document.head.appendChild(pageStyles);
+          }
         }
       } else {
         rootElement = document.getElementById(containerId) || document.body;
@@ -244,6 +255,13 @@ const NexusEmbed = forwardRef<NexusEmbedAPI, {
         rootElement.removeEventListener('keyup', preventLeak, true);
         rootElement.removeEventListener('click', preventLeak, true);
         rootElement.removeEventListener('wheel', preventLeak, { capture: true });
+        // Unmount the IDE's own React root so nested embeds do not leak.
+        if (rootRef.current) {
+          rootRef.current.unmount();
+          rootRef.current = null;
+        }
+        initializedRef.current = false;
+        isReadyRef.current = false;
       };
     } catch (error) {
       console.error('Nexus IDE embed error:', error);
@@ -272,7 +290,33 @@ const NexusEmbed = forwardRef<NexusEmbedAPI, {
 
 NexusEmbed.displayName = 'NexusEmbed';
 
+export { NexusEmbed };
 export default NexusEmbed;
+
+/**
+ * Programmatic API used by the CDN/module build and by
+ * `window.NexusIDE` when the bundle is loaded directly.
+ */
+export const NexusIDE = {
+  create: (container: string | HTMLElement, options?: { theme?: 'dark' | 'light'; initialProject?: string }) => {
+    const el = typeof container === 'string' ? document.getElementById(container) : container;
+    if (!el) throw new Error('Container not found');
+
+    const root = createRoot(el as HTMLElement);
+    root.render(
+      <NexusEmbed
+        containerId={el.id || `nexus-${Date.now()}`}
+        theme={options?.theme || 'dark'}
+        initialProject={options?.initialProject}
+      />
+    );
+
+    return {
+      destroy: () => root.unmount(),
+      getElement: () => el,
+    };
+  },
+};
 
 // Auto-initialize if script is loaded directly
 if (typeof window !== 'undefined') {
@@ -296,24 +340,5 @@ if (typeof window !== 'undefined') {
     (el as any).nexusDestroy = () => root.unmount();
   });
   
-  (window as any).NexusIDE = {
-    create: (container: string | HTMLElement, options?: { theme?: 'dark' | 'light', initialProject?: string }) => {
-      const el = typeof container === 'string' ? document.getElementById(container) : container;
-      if (!el) throw new Error('Container not found');
-      
-      const root = createRoot(el as HTMLElement);
-      root.render(
-        <NexusEmbed 
-          containerId={el.id || `nexus-${Date.now()}`}
-          theme={options?.theme || 'dark'}
-          initialProject={options?.initialProject}
-        />
-      );
-      
-      return {
-        destroy: () => root.unmount(),
-        getElement: () => el
-      };
-    }
-  };
+  (window as any).NexusIDE = NexusIDE;
 }

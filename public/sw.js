@@ -1,16 +1,16 @@
 importScripts('workbox-sw.js');
 importScripts('idb.js');
 
-const CACHE_NAME = 'nexus-ide-v5.5.0';
+const CACHE_NAME = 'nexus-ide-v5.5.7';
 
 if (workbox) {
-  console.log('Nexus 5.5.0 Service Worker Active');
+  console.log('Nexus 5.5.7 Service Worker Active');
 
   // Pre-cache core assets for offline use
   workbox.precaching.precacheAndRoute([
-    {url: './', revision: '5.5.0'},
-    {url: 'index.html', revision: '5.5.0'},
-    {url: 'manifest.json', revision: '5.5.0'},
+    {url: './', revision: '5.5.7'},
+    {url: 'index.html', revision: '5.5.7'},
+    {url: 'manifest.json', revision: '5.5.7'},
   ]);
 
   // Cache-first for images and fonts
@@ -43,22 +43,6 @@ if (workbox) {
     })
   );
 
-  // Cache API responses for AI providers (short TTL)
-  workbox.routing.registerRoute(
-    ({url}) => url.hostname.includes('generativelanguage.googleapis.com') ||
-               url.hostname.includes('api.openai.com') ||
-               url.hostname.includes('api.anthropic.com'),
-    new workbox.strategies.NetworkFirst({
-      cacheName: 'nexus-api-v5',
-      plugins: [
-        new workbox.expiration.ExpirationPlugin({
-          maxEntries: 50,
-          maxAgeSeconds: 5 * 60, // 5 minutes
-        }),
-      ],
-    })
-  );
-
   // Handle messages from client
   self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'SKIP_WAITING') {
@@ -74,5 +58,18 @@ else {
 }
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      // Drop caches from previous releases so a stale bundle cannot be served.
+      const cacheNames = await caches.keys();
+      await Promise.all(
+        cacheNames
+          // Only versioned core caches are disposable; the runtime asset,
+          // code and page caches are reused across releases.
+          .filter((name) => name.startsWith('nexus-ide-v') && name !== CACHE_NAME)
+          .map((name) => caches.delete(name)),
+      );
+      await self.clients.claim();
+    })(),
+  );
 });

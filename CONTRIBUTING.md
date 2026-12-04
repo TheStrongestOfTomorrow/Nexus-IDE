@@ -11,8 +11,8 @@ Thanks for checking this out. Here's how to get set up and contribute.
 git clone https://github.com/YOUR_USERNAME/Nexus-IDE.git
 cd Nexus-IDE
 
-# 2. Install Dependencies
-npm install --legacy-peer-deps
+# 2. Install Dependencies (Node.js 20.19+)
+npm ci
 
 # 3. Start Development Server
 npm start
@@ -22,7 +22,7 @@ npm start
 git checkout -b feature/my-feature
 
 # 5. Make Changes & Test
-npm run build    # Verify production build works
+npm run check    # oxlint + strict TypeScript + production build
 
 # 6. Commit & Push
 git commit -m "feat: my awesome feature"

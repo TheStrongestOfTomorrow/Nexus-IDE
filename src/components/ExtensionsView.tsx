@@ -4,7 +4,7 @@ import {
   Upload, Check, AlertCircle, Loader2, Filter, ChevronDown, X, Play, Pause,
   FileCode, Settings, Info, Sparkles
 } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn, safeJsonParse } from '../lib/utils';
 
 // Types
 interface OpenVSXExtension {
@@ -104,9 +104,9 @@ export default function ExtensionsView() {
 
   // Load installed extensions from localStorage
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      setInstalledExtensions(JSON.parse(saved));
+    const saved = safeJsonParse<InstalledExtension[] | null>(localStorage.getItem(STORAGE_KEY), null);
+    if (Array.isArray(saved)) {
+      setInstalledExtensions(saved);
     }
   }, []);
 

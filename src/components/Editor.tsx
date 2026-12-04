@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import MonacoEditor, { loader } from '@monaco-editor/react';
+import { APP_VERSION } from '../constants/version';
+import { safeJsonParse } from '../lib/utils';
 
 // Configure Monaco loader
 loader.config({
@@ -31,18 +33,20 @@ interface EditorSettings {
   tabSize: number;
 }
 
+const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  showMinimap: true,
+  wordWrap: true,
+  fontSize: 13,
+  fontFamily: "'JetBrains Mono', monospace",
+  tabSize: 2,
+};
+
 function getEditorSettings(): EditorSettings {
-  try {
-    const saved = localStorage.getItem(SETTINGS_KEY);
-    if (saved) return JSON.parse(saved);
-  } catch { /* ignore */ }
-  return {
-    showMinimap: true,
-    wordWrap: true,
-    fontSize: 13,
-    fontFamily: "'JetBrains Mono', monospace",
-    tabSize: 2,
-  };
+  const saved = safeJsonParse<Partial<EditorSettings> | null>(localStorage.getItem(SETTINGS_KEY), null);
+  if (saved && typeof saved === 'object') {
+    return { ...DEFAULT_EDITOR_SETTINGS, ...saved };
+  }
+  return DEFAULT_EDITOR_SETTINGS;
 }
 
 // ─── Editor Props ─────────────────────────────────────────────────────────────
@@ -207,7 +211,7 @@ export default function Editor({
     return (
       <div className="flex-1 flex items-center justify-center bg-nexus-bg text-nexus-text-muted">
         <div className="text-center">
-          <h2 className="text-2xl font-light mb-2">Nexus IDE 5.5.6</h2>
+          <h2 className="text-2xl font-light mb-2">Nexus IDE {APP_VERSION}</h2>
           <p className="text-xs">Select a file to start editing</p>
         </div>
       </div>
