@@ -33,7 +33,7 @@ Furthermore, modern AI assistants route your code through proprietary middle-man
 ### 🌟 Key Performance & Privacy Advantages:
 
 *   **Zero Startup Lag (Nearly Instant):** Runs entirely inside your browser's client engine. There are no remote virtual machines to provision or warm up. Typing, search, and UI renders happen at native local-hardware speed.
-*   **Absolute Code & Key Privacy:** Direct browser-to-LLM client network connections. Your API keys are saved strictly in your local secure browser storage (IndexedDB) and your code is never routed through intermediate SaaS proxy databases.
+*   **Absolute Code & Key Privacy:** Direct browser-to-LLM client network connections. Your API keys are encrypted with AES-GCM and saved in your local browser storage (IndexedDB) and your code is never routed through intermediate SaaS proxy databases.
 *   **Dual-Engine Local Execution:**
     *   *v86 x86 VM:* Boots a real, native Alpine Linux kernel inside WebAssembly. Run raw POSIX binaries, write shell scripts, or compile code completely in-browser. Supports uploading custom ISO/IMG virtual disks (Ubuntu, Windows).
     *   *Node.js WebContainers:* Execute full, in-browser Node.js runtime instances. Run `npm install`, compile React/Vite/Express code, and host/preview development backends directly from your browser tab.
