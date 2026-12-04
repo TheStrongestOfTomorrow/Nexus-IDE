@@ -1,6 +1,7 @@
 import express from "express";
 import axios from "axios";
 import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
@@ -19,6 +20,31 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
   const HOST = process.env.HOST || "0.0.0.0";
+
+  // Needed so rate limiting sees the real client IP behind a proxy.
+  app.set("trust proxy", 1);
+
+  const trimTrailingSlashes = (value: string): string => {
+    let end = value.length;
+    while (end > 0 && value[end - 1] === "/") end -= 1;
+    return value.slice(0, end);
+  };
+
+  // Code scanning requires state-changing and file-serving routes to be rate limited.
+  const apiLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 180,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please retry shortly." },
+  });
+  const staticLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 900,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please retry shortly." },
+  });
 
   // Cross-Origin Isolation headers required for WebContainer API (SharedArrayBuffer)
   app.disable('x-powered-by');
@@ -40,6 +66,7 @@ async function startServer() {
 
   app.use(express.json({ limit: "10mb" }));
   app.use(cookieParser());
+  app.use("/api", apiLimiter);
 
   /** Read a GitHub token from `Authorization: token …` or `Bearer …`. */
   const getGithubToken = (req: express.Request): string | undefined => {
@@ -51,11 +78,11 @@ async function startServer() {
 
   /** Public origin of the app, for OAuth redirects and hosted-workspace links. */
   const getAppOrigin = (req: express.Request): string => {
-    if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, "");
+    if (process.env.APP_URL) return trimTrailingSlashes(process.env.APP_URL);
     const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
     const protocol = forwardedProto || req.protocol || "http";
     const host = req.headers["x-forwarded-host"] || req.headers.host || `localhost:${PORT}`;
-    return `${protocol}://${host}`.replace(/\/+$/, "");
+    return trimTrailingSlashes(`${protocol}://${host}`);
   };
 
   app.get("/api/health", (_req, res) => {
@@ -638,11 +665,24 @@ async function startServer() {
         if (!['http:', 'https:'].includes(ollamaUrl.protocol)) {
           return res.status(400).json({ error: "Ollama URL must use http or https" });
         }
-        // Block cloud metadata endpoints; local model servers are intentional.
-        if (['169.254.169.254', 'metadata.google.internal'].includes(ollamaUrl.hostname)) {
-          return res.status(400).json({ error: "Ollama URL is not allowed" });
+        // Only loopback hosts and explicitly configured hosts may be proxied.
+        // This prevents the proxy from being used to reach arbitrary internal
+        // services (or cloud metadata endpoints) on a public deployment.
+        const ollamaHost = ollamaUrl.hostname.toLowerCase();
+        const loopbackHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+        const allowedHosts = new Set(
+          (process.env.OLLAMA_ALLOWED_HOSTS || "")
+            .split(",")
+            .map((entry) => entry.trim().toLowerCase())
+            .filter(Boolean)
+        );
+        if (!loopbackHosts.has(ollamaHost) && !allowedHosts.has(ollamaHost)) {
+          return res.status(400).json({
+            error: "Ollama host is not allowed. Use localhost or set OLLAMA_ALLOWED_HOSTS.",
+          });
         }
-        response = await axios.post(`${ollamaUrl.origin}${ollamaUrl.pathname.replace(/\/$/, '')}/api/chat`, req.body, {
+        const ollamaPath = trimTrailingSlashes(ollamaUrl.pathname);
+        response = await axios.post(`${ollamaUrl.origin}${ollamaPath}/api/chat`, req.body, {
           timeout: 120_000,
         });
       } else if (providerEndpoints[provider]) {
@@ -656,7 +696,7 @@ async function startServer() {
 
       res.json(response.data);
     } catch (error: any) {
-      console.error(`AI Proxy Error (${provider}):`, error.response?.data || error.message);
+      console.error("AI Proxy Error:", provider, error.response?.data || error.message);
       res.status(error.response?.status || 500).json(error.response?.data || { error: "AI Request failed" });
     }
   });
@@ -752,7 +792,7 @@ async function startServer() {
   };
 
   // Self-hosting route
-  app.get("/hosted/:sessionId/*", (req, res) => {
+  app.get("/hosted/:sessionId/*", apiLimiter, (req, res) => {
     const { sessionId } = req.params;
     const filePath = ((req.params as unknown as Record<string, string>)[0]) || "index.html";
     const workspace = hostedWorkspaces.get(sessionId);
@@ -803,7 +843,7 @@ async function startServer() {
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     // Serve a previously built embed bundle in dev so embed-example.html works.
-    app.get("/nexus-embed.es.js", (_req, res, next) => {
+    app.get("/nexus-embed.es.js", staticLimiter, (_req, res, next) => {
       const embedFile = path.join(__dirname, "dist-embed", "nexus-embed.es.js");
       if (!existsSync(embedFile)) return next();
       res.type("application/javascript").sendFile(embedFile);
@@ -819,7 +859,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(path.join(__dirname, "dist")));
-    app.get("*", (req, res, next) => {
+    app.get("*", staticLimiter, (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path.startsWith("/hosted/")) {
         return next();
       }

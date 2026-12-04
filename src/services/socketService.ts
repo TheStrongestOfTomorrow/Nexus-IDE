@@ -1,5 +1,12 @@
 type MessageHandler = (data: any) => void;
 
+/** Hex id backed by the platform CSPRNG. */
+function secureId(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 class SocketService {
   private socket: WebSocket | null = null;
   private handlers: Set<MessageHandler> = new Set();
@@ -18,7 +25,8 @@ class SocketService {
     const KEY = 'nexus_collab_user_id';
     let id = sessionStorage.getItem(KEY);
     if (!id) {
-      id = 'user_' + Math.random().toString(36).substring(2, 8);
+      // Use the platform CSPRNG: this id is part of the collaboration auth model.
+      id = `user_${secureId(6)}`;
       sessionStorage.setItem(KEY, id);
     }
     return id;
@@ -144,7 +152,10 @@ class SocketService {
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = window.location.host;
-      const isStaticHost = host.includes('github.io') || host.includes('vercel.app') || host.includes('netlify.app');
+      const hostname = window.location.hostname.toLowerCase();
+      const isStaticHost = ['github.io', 'vercel.app', 'netlify.app'].some(
+        (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+      );
       const configuredUrl = import.meta.env.VITE_COLLAB_WS_URL as string | undefined;
 
       // Static deployments have no backend. Only connect if the operator has
@@ -235,7 +246,7 @@ class SocketService {
    * If collabTimeout is set in localStorage, the timeout is sent automatically.
    */
   createSession(passwordHash?: string | null) {
-    const sessionId = Math.random().toString(36).substring(2, 10).toUpperCase();
+    const sessionId = secureId(4).toUpperCase();
     this.send({
       type: 'session:create',
       sessionId,

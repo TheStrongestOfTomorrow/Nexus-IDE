@@ -92,6 +92,7 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
     "file-saver": "^2.0.5",
     "idb": "^8.0.3",
     "jszip": "^3.10.1",

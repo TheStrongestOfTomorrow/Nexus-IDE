@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ActivityType } from '../components/ActivityBar';
 import { safeJsonParse } from '../lib/utils';
+import { loadApiKeys, saveApiKeys } from '../services/credentialStore';
 
 export type UIMode = 'legacy' | 'beginner' | 'vscode';
 
@@ -57,10 +58,28 @@ export function useIDEState(files: any[]) {
     setIsTouchMode(prev => !prev);
   }, []);
 
-  const [apiKeys, setApiKeys] = useState<Record<string, string>>(() => {
-    const saved = safeJsonParse<Record<string, string> | null>(localStorage.getItem('nexus_api_keys'), null);
-    return saved && typeof saved === 'object' ? saved : { gemini: '', openai: '', anthropic: '' };
+  const apiKeysLoadedRef = useRef(false);
+  const [apiKeys, setApiKeys] = useState<Record<string, string>>({
+    gemini: '',
+    openai: '',
+    anthropic: '',
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    loadApiKeys()
+      .then((saved) => {
+        if (!cancelled && saved) {
+          setApiKeys((previous) => ({ ...previous, ...saved }));
+        }
+      })
+      .finally(() => {
+        apiKeysLoadedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [githubToken, setGithubToken] = useState(() => localStorage.getItem('nexus_github_token') || '');
   const [githubClientId, setGithubClientId] = useState(() => localStorage.getItem('nexus_github_client_id') || '');
@@ -99,7 +118,10 @@ export function useIDEState(files: any[]) {
   }, [uiMode]);
 
   useEffect(() => {
-    localStorage.setItem('nexus_api_keys', JSON.stringify(apiKeys));
+    // Do not overwrite the encrypted store with the empty initial state before
+    // decryption finishes.
+    if (!apiKeysLoadedRef.current) return;
+    void saveApiKeys(apiKeys);
   }, [apiKeys]);
 
   useEffect(() => {
