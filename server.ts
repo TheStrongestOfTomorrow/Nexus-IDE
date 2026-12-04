@@ -669,20 +669,40 @@ async function startServer() {
         // This prevents the proxy from being used to reach arbitrary internal
         // services (or cloud metadata endpoints) on a public deployment.
         const ollamaHost = ollamaUrl.hostname.toLowerCase();
-        const loopbackHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-        const allowedHosts = new Set(
-          (process.env.OLLAMA_ALLOWED_HOSTS || "")
-            .split(",")
-            .map((entry) => entry.trim().toLowerCase())
-            .filter(Boolean)
-        );
-        if (!loopbackHosts.has(ollamaHost) && !allowedHosts.has(ollamaHost)) {
+        const scheme = ollamaUrl.protocol === "https:" ? "https:" : "http:";
+        // Loopback origins are hard-coded, and remote origins come from the
+        // server-side allowlist rather than from the request, so the request
+        // host can never steer the proxy at an arbitrary destination.
+        const loopbackOrigins = new Map<string, string>([
+          ["localhost", `${scheme}//localhost`],
+          ["127.0.0.1", `${scheme}//127.0.0.1`],
+          ["[::1]", `${scheme}//[::1]`],
+        ]);
+        const allowedOrigins = new Map<string, string>();
+        for (const entry of (process.env.OLLAMA_ALLOWED_URLS || "").split(",")) {
+          const raw = entry.trim();
+          if (!raw) continue;
+          try {
+            const parsed = new URL(raw);
+            if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+              allowedOrigins.set(parsed.hostname.toLowerCase(), parsed.origin);
+            }
+          } catch {
+            // Ignore malformed allowlist entries.
+          }
+        }
+        const ollamaOrigin = loopbackOrigins.get(ollamaHost) ?? allowedOrigins.get(ollamaHost);
+        if (!ollamaOrigin) {
           return res.status(400).json({
-            error: "Ollama host is not allowed. Use localhost or set OLLAMA_ALLOWED_HOSTS.",
+            error: "Ollama host is not allowed. Use localhost or set OLLAMA_ALLOWED_URLS.",
           });
         }
+        const ollamaPort = ollamaUrl.port ? Number(ollamaUrl.port) : 11434;
+        if (!Number.isInteger(ollamaPort) || ollamaPort < 1 || ollamaPort > 65535) {
+          return res.status(400).json({ error: "Invalid Ollama port" });
+        }
         const ollamaPath = trimTrailingSlashes(ollamaUrl.pathname);
-        response = await axios.post(`${ollamaUrl.origin}${ollamaPath}/api/chat`, req.body, {
+        response = await axios.post(`${ollamaOrigin}:${ollamaPort}${ollamaPath}/api/chat`, req.body, {
           timeout: 120_000,
         });
       } else if (providerEndpoints[provider]) {
