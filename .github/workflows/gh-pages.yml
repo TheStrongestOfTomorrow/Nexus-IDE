@@ -56,6 +56,9 @@ jobs:
             echo "Embed build not found, skipping"
           fi
           cp embed-example.html dist/embed-example.html
+          # SPA fallback: any unknown path under /Nexus-IDE/ boots the app
+          # instead of showing GitHub Pages' 404 page.
+          cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
       - name: Deploy to gh-pages branch

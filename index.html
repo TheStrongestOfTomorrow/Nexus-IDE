@@ -43,19 +43,50 @@
         }
       })();
     </script>
-    <script src="https://cdn.jsdelivr.net/pyodide/v0.25.0/full/pyodide.js" crossorigin></script>
     <script>
-      // Graceful feature detection for cross-origin isolation
-      // If SharedArrayBuffer is unavailable, terminal/v86 features will degrade gracefully
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('%BASE_URL%sw.js').then(reg => {
+      // GitHub Pages ships hash-named assets. A service worker left over from an
+      // older deploy can answer navigations with an old index.html whose chunks
+      // no longer exist, which renders a blank page. The Pages demo is a static
+      // preview, so make sure no worker is in control there and let the network
+      // serve every request. Other hosts keep the full offline PWA.
+      (function configureServiceWorker() {
+        if (!('serviceWorker' in navigator)) return;
+
+        var base = new URL('%BASE_URL%', window.location.origin).href;
+        var isPagesHost = /\.github\.io$/i.test(window.location.hostname);
+
+        if (isPagesHost) {
+          navigator.serviceWorker.getRegistrations()
+            .then(function (registrations) {
+              return Promise.all(
+                registrations
+                  .filter(function (registration) { return registration.scope === base; })
+                  .map(function (registration) { return registration.unregister(); })
+              );
+            })
+            .catch(function () {});
+          if ('caches' in window) {
+            caches.keys()
+              .then(function (names) {
+                return Promise.all(
+                  names
+                    .filter(function (name) { return name.indexOf('nexus') === 0; })
+                    .map(function (name) { return caches.delete(name); })
+                );
+              })
+              .catch(function () {});
+          }
+          return;
+        }
+
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('%BASE_URL%sw.js', { updateViaCache: 'none' }).then(function () {
             console.log('Nexus SW registered');
-          }).catch(err => {
+          }).catch(function (err) {
             console.log('Nexus SW registration failed', err);
           });
         });
-      }
+      })();
 
       // Dispatch an event so the React app can react to isolation state
       (function detectCrossOriginIsolation() {
@@ -65,13 +96,48 @@
           console.info(
             'Nexus IDE: Cross-Origin Isolation is not active. ' +
             'Terminal and WebContainer features require SharedArrayBuffer support. ' +
-            'For the full experience, deploy via Vercel/Netlify with COOP/COEP headers ' +
-            'or run locally with `npm run dev`.'
+            'For the full experience, run locally (npm start) or deploy with ' +
+            'COOP/COEP response headers.'
           );
         }
       })();
     </script>
     <style>
+      /* Boot fallback (replaced by the React app) */
+      #nexus-boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: #0b1120;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        text-align: center;
+        padding: 24px;
+      }
+      #nexus-boot .nexus-boot__mark {
+        font-size: 42px;
+        line-height: 1;
+      }
+      #nexus-boot h1 {
+        margin: 0;
+        font-size: 22px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      #nexus-boot p {
+        margin: 0;
+        max-width: 460px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #94a3b8;
+      }
+      #nexus-boot a {
+        color: #60a5fa;
+      }
       #nexus-isolation-banner {
         display: none;
         position: fixed;
@@ -121,16 +187,53 @@
   </head>
   <body>
     <div id="nexus-isolation-banner">
-      ⚡ <strong>Limited experience</strong> — Terminal and WebContainer features require
+      ⚡ <strong>Limited preview</strong> — this host cannot send the isolation headers that
       <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated" target="_blank" rel="noopener">SharedArrayBuffer</a>
-      support. Open on
-      <a href="https://nexus-ide.vercel.app" target="_blank" rel="noopener">Vercel</a>
-      or
-      <a href="https://docs.nexus-ide.dev/install" target="_blank" rel="noopener">run locally</a>
+      needs, so the Alpine VM and WebContainers are hidden here. Everything else works.
+      <a href="https://github.com/TheStrongestOfTomorrow/Nexus-IDE/blob/main/RUNNING_LOCALLY.md" target="_blank" rel="noopener">Run Nexus IDE locally</a>
       for the full experience.
       <button class="dismiss" onclick="this.parentElement.style.display='none';document.body.style.paddingTop='0'">Got it</button>
     </div>
-    <div id="root"></div>
+    <div id="root">
+      <div id="nexus-boot">
+        <div class="nexus-boot__mark">⚡</div>
+        <h1>Nexus IDE</h1>
+        <p id="nexus-boot-status" role="status">Loading workspace…</p>
+        <p id="nexus-boot-hint" hidden>
+          Still not seeing the editor? <a href="">Reload the page</a> or
+          <a href="https://github.com/TheStrongestOfTomorrow/Nexus-IDE/blob/main/RUNNING_LOCALLY.md" target="_blank" rel="noopener">run it locally</a>.
+        </p>
+      </div>
+    </div>
+    <script>
+      // The bundle replaces #root on its first render. If it never gets that far
+      // (blocked CDN, stale cached index, old browser), show a real message
+      // instead of a blank white page.
+      (function bootFallback() {
+        var hint = document.getElementById('nexus-boot-hint');
+        var status = document.getElementById('nexus-boot-status');
+        var boot = document.getElementById('nexus-boot');
+
+        var timer = window.setTimeout(function () {
+          // If React has mounted, #nexus-boot is already gone.
+          if (hint && document.getElementById('nexus-boot')) hint.hidden = false;
+        }, 8000);
+
+        window.addEventListener('error', function (event) {
+          var target = event.target;
+          if (!target || target.tagName !== 'SCRIPT' || !boot) return;
+          window.clearTimeout(timer);
+          if (status) status.textContent = 'A required script failed to load.';
+          if (hint) hint.hidden = false;
+        }, true);
+
+        window.addEventListener('unhandledrejection', function () {
+          if (!document.getElementById('nexus-boot') || !hint) return;
+          hint.hidden = false;
+        });
+
+      })();
+    </script>
     <script type="module" src="src/main.tsx"></script>
   </body>
 </html>

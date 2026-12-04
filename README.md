@@ -5,7 +5,8 @@
 ### A state-of-the-art, high-performance, browser-native IDE.
 **Static-first. Server-optional. Zero cloud lock-in. Bring-your-own-key privacy — all inside a browser tab.**
 
-[![Live Demo](https://img.shields.io/badge/Try_It_Now-Vercel-000000?style=for-the-badge&labelColor=1e293b&logo=vercel)](https://nexus-ide.vercel.app/)
+[![Live Demo](https://img.shields.io/badge/Try_It_Now-GitHub_Pages-2ea44f?style=for-the-badge&labelColor=1e293b&logo=github)](https://thestrongestoftomorrow.github.io/Nexus-IDE/)
+[![Run Locally](https://img.shields.io/badge/Docs-Run_Locally-3b82f6?style=for-the-badge&labelColor=1e293b&logo=bookstack)](RUNNING_LOCALLY.md)
 [![CI](https://github.com/TheStrongestOfTomorrow/Nexus-IDE/actions/workflows/ci.yml/badge.svg)](https://github.com/TheStrongestOfTomorrow/Nexus-IDE/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Version-5.5.7-3b82f6?style=for-the-badge&labelColor=1e293b)](https://github.com/TheStrongestOfTomorrow/Nexus-IDE)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6?style=for-the-badge&labelColor=1e293b)](LICENSE)
@@ -13,12 +14,14 @@
 
 ---
 
-### **[👉 Launch Nexus IDE Instantly](https://nexus-ide.vercel.app/)**
+### **[👉 Launch Nexus IDE on GitHub Pages](https://thestrongestoftomorrow.github.io/Nexus-IDE/)**
 *No installs, no credit cards, no sign-ups. Starts nearly instantly.*
+
+*GitHub Pages is a limited preview (no terminal/WebContainers). **[Run it locally](RUNNING_LOCALLY.md)** for the full experience.*
 
 </div>
 
-> **🆕 v5.5.7 — Reliability Refresh.** Vite 8 + React 19, a hardened collaboration/server layer, a real lint gate (oxlint) in CI, a self-contained embed build, and first-class Docker/Vercel deployment. Production audit is down to two low-severity advisories. [Jump to the release notes](#-update-log).
+> **🆕 v5.5.7 — Reliability Refresh.** Vite 8 + React 19, a hardened collaboration/server layer, a real lint gate (oxlint) in CI, a self-contained embed build, and first-class Docker deployment. Production audit is down to two low-severity advisories. [Jump to the release notes](#-update-log).
 
 ---
 
@@ -90,7 +93,7 @@ The heart of the system relies on a **bidirectional filesystem bridge** utilizin
 
 *   **v86 CPU Overhead:** Because `v86` emulates a full x86 instruction set in WebAssembly without hardware acceleration, virtualized CPU speeds inside the browser are roughly 10x slower than native host execution. It is the perfect POSIX playground for runing lightweight scripts, learning terminal commands, and compiling small exercises, but not for compiling large multi-gigabyte packages.
 *   **The SharedArrayBuffer Constraint:** Running local multi-threaded WebContainers or v86 workers requires **SharedArrayBuffer** support. Due to Spectre/Meltdown browser defenses, SharedArrayBuffer is exclusively active in **Secure Contexts** (HTTPS or localhost) and requires strict **COOP/COEP isolation headers** on the host. 
-*   **GitHub Pages Isolation:** Standard GitHub Pages deployments do not support custom response headers, meaning the Alpine Terminal and WebContainers are automatically hidden on standard static page previews. However, the full editor, P2P collaboration, themes, and 12-provider AI Agent are completely functional out-of-the-box. Running the repo locally (`npm start`) or on header-supported cloud hosts (Vercel, Netlify, Render, Docker) automatically unlocks the full terminal features.
+*   **GitHub Pages Isolation:** Standard GitHub Pages deployments do not support custom response headers, meaning the Alpine Terminal and WebContainers are automatically hidden on standard static page previews. However, the full editor, P2P collaboration, themes, and 12-provider AI Agent are completely functional out-of-the-box. Running the repo locally (`npm start`, see [RUNNING_LOCALLY.md](RUNNING_LOCALLY.md)) or on header-supported hosts (Netlify, Render, Docker, or your own server) automatically unlocks the full terminal features.
 
 ---
 
@@ -114,7 +117,9 @@ The heart of the system relies on a **bidirectional filesystem bridge** utilizin
 ## ⚡ Quick Start
 
 ### 1. Web Version (Fastest Preview)
-Open **[nexus-ide.vercel.app](https://nexus-ide.vercel.app/)** (mirrored on [GitHub Pages](https://thestrongestoftomorrow.github.io/Nexus-IDE/)) on any desktop, tablet, or mobile browser to start coding immediately.
+Open **[thestrongestoftomorrow.github.io/Nexus-IDE](https://thestrongestoftomorrow.github.io/Nexus-IDE/)** on any desktop, tablet, or mobile browser to start coding immediately. The Pages build is a static preview: the editor, AI providers, themes, and collaboration work, while the Alpine VM and WebContainers need the isolation headers that only a local or self-hosted deployment can send.
+
+For the full IDE, follow **[RUNNING_LOCALLY.md](RUNNING_LOCALLY.md)**.
 
 ### 2. One-Line Install (Recommended)
 Install the Nexus IDE CLI and all dependencies with one command. It requires Node.js 20.19+ and npm:
@@ -132,7 +137,7 @@ nexus-ide --open
 The installed CLI checks GitHub for a newer release when it starts and every 30 minutes while it is running. Updates are installed in the background and never block offline startup. To disable automatic updates for one run, use `NEXUS_IDE_AUTO_UPDATE=false nexus-ide`.
 
 ### 3. Full Local Experience (Manual Source Install)
-Run Nexus locally on your computer with complete SharedArrayBuffer and loopback permissions:
+Run Nexus locally on your computer with complete SharedArrayBuffer and loopback permissions. The full walkthrough (prerequisites, ports, Docker, troubleshooting) lives in **[RUNNING_LOCALLY.md](RUNNING_LOCALLY.md)**.
 
 ```bash
 # Clone the repository
@@ -182,7 +187,6 @@ cd android && ./gradlew assembleDebug
 
 | Target | Command / Config | Notes |
 | :--- | :--- | :--- |
-| **Vercel** | `vercel --prod` | Uses `vercel.json`; COOP/COEP + embed CORS headers included. |
 | **Docker** | `docker compose up -d --build` | Multi-stage build; healthcheck on `/api/health`. |
 | **GitHub Pages** | push to `main` | `.github/workflows/gh-pages.yml` sets `VITE_BASE_URL=/Nexus-IDE/`. |
 | **Static host** | `npm run build` | Set `VITE_COLLAB_WS_URL` to enable collaboration. |
@@ -193,6 +197,13 @@ cd android && ./gradlew assembleDebug
 ---
 
 ## 📝 Update Log
+
+### Unreleased — GitHub Pages preview
+
+- GitHub Pages is now the only hosted demo; the old Vercel preview and the fictional `docs.nexus-ide.dev` link have been removed.
+- Added **[RUNNING_LOCALLY.md](RUNNING_LOCALLY.md)** with source, Docker, static-hosting, desktop/mobile, and troubleshooting instructions.
+- The Pages build no longer registers a service worker, so a cached worker from an older deploy cannot serve an old `index.html` with missing chunks (the usual cause of a blank page). Unknown paths fall back to `404.html` → the app.
+- Pyodide is loaded on demand instead of blocking first paint, and a boot fallback now shows a message with reload/local-run links instead of a white screen if the bundle cannot load.
 
 ### v5.5.7 — Reliability Refresh (current)
 
@@ -221,7 +232,7 @@ This release is a full maintenance and modernization pass. No data migration is 
 
 #### 🧩 Embed & deployment
 - The embed build is a **single self-contained ES module** with inlined Shadow DOM styles, a stable `nexus-embed.es.js` filename, and working `NexusIDE`/`NexusEmbed` exports. CDN imports now receive CORS/CORP headers.
-- Added `Dockerfile` (multi-stage), `docker-compose.yml`, `.dockerignore`, and `vercel.json` (SPA rewrites + isolation headers).
+- Added `Dockerfile` (multi-stage), `docker-compose.yml`, and `.dockerignore`; the shared GitHub Pages workflow deploys the static preview on every push to `main`.
 - GitHub Pages sets the correct base path; generated `dist/` and `dist-embed/` output is ignored by Git.
 - The installed CLI now resolves `tsx` correctly from hoisted dependencies, so `npm install -g` / `npx nexus-ide` works.
 

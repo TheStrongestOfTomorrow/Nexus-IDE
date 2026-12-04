@@ -20,7 +20,7 @@ The embed build is a **single self-contained ES module** (`nexus-embed.es.js`, ~
 
 ```html
 <iframe
-  src="https://nexus-ide.vercel.app/?repo=github.com/TheStrongestOfTomorrow/Nexus-IDE&file=src/embed.tsx&theme=dark&terminal=true"
+  src="https://thestrongestoftomorrow.github.io/Nexus-IDE/?repo=github.com/TheStrongestOfTomorrow/Nexus-IDE&file=src/embed.tsx&theme=dark&terminal=true"
   style="width: 100%; height: 650px; border: 1px solid #30363d; border-radius: 8px; overflow: hidden;"
   allow="cross-origin-isolated; filesystem; clipboard-read; clipboard-write; sync-xhr"
   sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals allow-popups-to-escape-sandbox allow-storage-access-by-user-activation"
@@ -31,7 +31,7 @@ The embed build is a **single self-contained ES module** (`nexus-embed.es.js`, ~
 
 ```html
 <script type="module">
-  import { NexusIDE } from 'https://nexus-ide.vercel.app/nexus-embed.es.js';
+  import { NexusIDE } from 'https://thestrongestoftomorrow.github.io/Nexus-IDE/nexus-embed.es.js';
   
   const app = NexusIDE.create('my-container', {
     theme: 'dark',
@@ -62,7 +62,7 @@ import { NexusEmbed } from '@thestrongestoftomorrow/nexus-ide';
 
 ```jsx
 import { useRef } from 'react';
-import { NexusEmbed, type NexusEmbedAPI } from 'https://nexus-ide.vercel.app/nexus-embed.es.js';
+import { NexusEmbed, type NexusEmbedAPI } from 'https://thestrongestoftomorrow.github.io/Nexus-IDE/nexus-embed.es.js';
 
 function MyBrowserOS() {
   const ideRef = useRef<NexusEmbedAPI>(null);
@@ -96,7 +96,7 @@ function MyBrowserOS() {
 <div id="ide-container" style="width: 100%; height: 600px;"></div>
 
 <script type="module">
-  import { NexusIDE } from 'https://nexus-ide.vercel.app/nexus-embed.es.js';
+  import { NexusIDE } from 'https://thestrongestoftomorrow.github.io/Nexus-IDE/nexus-embed.es.js';
   
   const app = NexusIDE.create('ide-container', {
     theme: 'dark'

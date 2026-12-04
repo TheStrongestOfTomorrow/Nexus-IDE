@@ -988,7 +988,7 @@ export default function LinuxTerminal({
           <p className="text-xs text-nexus-text-muted mb-4">
             GitHub Pages and most static hosting providers cannot serve these headers.
             This feature works when running locally with <code className="bg-nexus-bg px-1.5 py-0.5 rounded text-nexus-accent">npm run dev</code>,
-            on Vercel/Netlify with custom headers, or in the Tauri desktop app.
+            on a host that sends custom headers, or in the Tauri desktop app.
           </p>
           <div className="flex gap-2 justify-center text-[10px] text-nexus-text-muted">
             <span className="bg-nexus-bg px-2 py-1 rounded">window.crossOriginIsolated = {String(typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : false)}</span>

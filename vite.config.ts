@@ -29,7 +29,7 @@ export default defineConfig(({mode}) => {
   
   return {
     // Default to the site root: GitHub Pages passes VITE_BASE_URL=/Nexus-IDE/.
-    // Tauri, Capacitor, Docker and Vercel all serve from the root.
+    // Tauri, Capacitor and Docker all serve from the root.
     base: env.VITE_BASE_URL || '/',
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
